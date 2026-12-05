@@ -833,7 +833,11 @@ def compose(key: str, meta: dict, tsettings: dict, src_cfg: dict, ordered: list[
     for k in ("inherits_group", "different_settings_to_system"):
         if isinstance(base.get(k), list) and len(base[k]) == 3:
             s[k] = [base[k][0], *(tsettings[t][k][1] for t in types), base[k][2]]
-    s["flush_volumes_matrix"] = flush_matrix(src_cfg, used, base)
+    # One block per toolhead where the slicer keeps its multiplier per toolhead: OrcaSlicer 2.5.3's
+    # template for a 4-toolhead printer has four multipliers and a matrix of four blocks, and it
+    # won't slice a project with one ("Flush volumes matrix do not match to the correct size").
+    # 2.4.2's has one multiplier, and builds the blocks itself as it opens the file.
+    s["flush_volumes_matrix"] = flush_matrix(src_cfg, used, base) * len(base.get("flush_multiplier") or [""])
     vector = base.get("flush_volumes_vector") or ["140"]
     s["flush_volumes_vector"] = [vector[0]] * (2 * len(types))
     s["curr_bed_type"] = templates_build.bed_type_for(key, base, src_cfg)
@@ -936,6 +940,13 @@ def read_back(key: str, settings: dict) -> tuple[dict, list[str]]:
             return json.loads(z.read("Metadata/project_settings.config")), []
 
 
+def respaced(written, back) -> bool:
+    """Two lists of text that differ only in their spacing, item for item."""
+    return (isinstance(written, list) and isinstance(back, list) and len(written) == len(back)
+            and all(isinstance(w, str) and isinstance(b, str) and "".join(w.split()) == "".join(b.split())
+                    for w, b in zip(written, back)))
+
+
 def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, dict]:
     """(settings OrcaSlicer reads back exactly, {carried key: why it was dropped}).
 
@@ -966,11 +977,13 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
                 elif k in SLICER_OWNED or (isinstance(settings.get(k), list) and isinstance(back.get(k), list)
                                            and back[k][:len(settings[k])] == settings[k]) or (
                         isinstance(settings.get(k), str) and isinstance(back.get(k), str)
-                        and "".join(settings[k].split()) == "".join(back[k].split())):
+                        and "".join(settings[k].split()) == "".join(back[k].split())) or respaced(settings.get(k), back.get(k)):
                     # The slicer pads a list to its own length when it loads one, and on a
                     # toolchanger keeps its own flush volumes per head (the Creator 5's come
                     # back 111 mm3 lower, in four blocks), and respaces a text value (the ZR Ultra S's
-                    # thumbnails come back "48x48/PNG, 300x300/PNG"). Write what it would.
+                    # thumbnails come back "48x48/PNG, 300x300/PNG"; OrcaSlicer 2.5.3 reads the
+                    # Creator 5's "; filament end gcode \n", one per filament, back without the space
+                    # before its newline). Write what it would.
                     settings[k] = back[k]
                     continue
                 elif k in added or (k not in settings and k not in base):

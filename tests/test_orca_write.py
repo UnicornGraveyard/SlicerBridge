@@ -210,3 +210,15 @@ def test_a_setting_the_template_holds_off_its_preset_is_marked_as_the_printers_c
     made, f = _convert(tmp_path, 40.0)
     assert made == (1, 0)
     assert _settings(f)["different_settings_to_system"][-1].split(";") == ["retraction_distances_when_cut"]
+
+
+def test_the_flush_matrix_has_a_block_for_each_toolhead_the_template_has_a_multiplier_for(tmp_path, slicer):
+    """OrcaSlicer 2.5.3's 4-toolhead template: four multipliers. 2.4.2's: one, and it builds the blocks itself."""
+    slicer.template(flush_multiplier=["0.3"])
+    made, f = _convert(tmp_path, 40.0)
+    one = _settings(f)["flush_volumes_matrix"]
+    colors = len(_settings(f)["filament_colour"])
+    assert made == (1, 0) and len(one) == colors * colors
+    slicer.template(flush_multiplier=["0.3", "1", "1", "1"])
+    made, f = _convert(tmp_path / "four", 40.0)
+    assert made == (1, 0) and _settings(f)["flush_volumes_matrix"] == one * 4

@@ -225,9 +225,24 @@ def test_a_filaments_own_value_read_back_as_the_printers_is_written_so(monkeypat
     assert settings["filament_retract_length_nc"] == ["nil", "nil", "nil"] and dropped == {}
 
 
-def test_a_value_read_back_as_another_number_is_not_the_nil_case(monkeypatch):
+def test_a_value_of_ours_read_back_as_another_number_is_not_the_nil_case(monkeypatch):
+    """7 isn't the template's 10: compose() wrote it, and the slicer changing one of them is a refusal."""
     from slicerbridge.errors import Refusal
     base = {"filament_retract_length_nc": ["10"], "different_settings_to_system": [""]}
-    written = {**base, "filament_retract_length_nc": ["10", "10"]}
+    written = {**base, "filament_retract_length_nc": ["7", "7"]}
     with pytest.raises(Refusal, match="reads filament_retract_length_nc back"):
         _settled(monkeypatch, dict(written), base, [({**base, "filament_retract_length_nc": ["nil", "4"]}, [])])
+
+
+def test_a_list_of_text_the_slicer_only_respaces_is_written_its_way(monkeypatch):
+    """OrcaSlicer 2.5.3 reads the Creator 5's filament_end_gcode, one per filament, back without a trailing space."""
+    from slicerbridge.engines import orca
+    from slicerbridge.errors import Refusal
+    base = {"filament_end_gcode": ["; filament end gcode \n"], "different_settings_to_system": [""]}
+    written = {**base, "filament_end_gcode": ["; filament end gcode \n"] * 2}
+    settings, _ = _settled(monkeypatch, dict(written), base, [({**base, "filament_end_gcode": ["; filament end gcode\n"] * 2}, [])])
+    assert settings["filament_end_gcode"] == ["; filament end gcode\n"] * 2
+    assert not orca.respaced(["a b"], ["a c"]) and not orca.respaced(["a"], ["a", "a"]) and not orca.respaced("a", ["a"])
+    other = {"post_process": ["a b"], "different_settings_to_system": [""]}  # not respaced: other words
+    with pytest.raises(Refusal, match="reads post_process back"):
+        _settled(monkeypatch, dict(other), other, [({**other, "post_process": ["a c"]}, [])])
