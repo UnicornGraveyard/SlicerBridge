@@ -2,6 +2,13 @@
 
 ## 0.6.0 (2026-12-05)
 
+- A plate that prints in one filament passes the slice check beside a plate that prints in several. `--slice`
+  (and `verify --slice`) held every plate to the project's filament count: a painted mask on plate 1 and a plain
+  part on plate 2 failed with "plate 2: 3 filaments but the G-code changes tool {0: 2} -- the colors won't print",
+  and the file wasn't written. Each plate is now held to the filaments its own objects print in: each part's own
+  where a face is unpainted, every filament painted onto a face, and a modifier's where it names another. A plate
+  that uses two or more and slices with one tool still fails. The Bambu Lab, OrcaSlicer-family and Snapmaker U1
+  files share this check. PrusaSlicer's has no such test.
 - A Snapmaker U1 file names its filaments as Snapmaker Orca 2.4.2 does. 2.4.2 gave every U1 filament preset its
   nozzle: 2.4.1's `Generic ABS` is `Generic ABS @U1 0.4 nozzle`, and eleven more the U1 engine uses were renamed
   the same way. U1 files named the old ones, which 2.4.2 no longer has, and `scripts/u1_filaments.py` couldn't

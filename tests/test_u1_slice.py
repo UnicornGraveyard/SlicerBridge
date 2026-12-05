@@ -10,12 +10,13 @@ from slicerbridge.checks import orca as check
 from slicerbridge.engines import u1 as engine
 
 
-def _gcode(tower_at, time="1h 10m 5s", grams="12.5", reach=10.0):
-    """One plate's G-code: 3 mm of model, 1.5 mm of prime tower `reach` mm wide at `tower_at`, two tools."""
+def _gcode(tower_at, time="1h 10m 5s", grams="12.5", reach=10.0, tools=2):
+    """One plate's G-code: 3 mm of model, 1.5 mm of prime tower `reach` mm wide at `tower_at`, two tools
+    (or with `tools` 1, the one: a plate printed in a single filament)."""
     x, y = tower_at
     return (f"; HEADER_BLOCK_START\n; model printing time: 1h 2m; total estimated time: 1h 10m\nM83\nT0\n"
             f";TYPE:Outer wall\nG1 X10 Y10 E2.5\n;TYPE:Prime tower\nG1 X{x} Y{y} E1\nG1 X{x + reach} Y{y} E0.5\n"
-            f"G1 E-0.8\nT1\n;TYPE:Inner wall\nG1 X12 Y12 E0.5\n"
+            f"G1 E-0.8\n{'T1' if tools > 1 else ''}\n;TYPE:Inner wall\nG1 X12 Y12 E0.5\n"
             f"; estimated printing time (normal mode) = {time}\n; total filament used [g] = {grams}\n")
 
 
@@ -49,12 +50,14 @@ def snapmaker(tmp_path, monkeypatch):
         if not slicing:
             return check.subprocess.CompletedProcess(cmd, 0, "", "")
         for n, (x, y) in enumerate(zip(cfg["wipe_tower_x"], cfg["wipe_tower_y"]), start=1):
-            (check.Path(out) / f"plate_{n}.gcode").write_text(_gcode((float(x), float(y)), reach=fake.reach))
+            (check.Path(out) / f"plate_{n}.gcode").write_text(_gcode((float(x), float(y)), reach=fake.reach,
+                                                                     tools=1 if n in fake.one_tool else 2))
         return check.subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(check, "run_slicer", run)
     monkeypatch.setattr(engine, "run_slicer", run)
     fake = type("Fake", (), {"runs": runs, "fails": False, "crashes": False, "refuses": {}, "noise": 0, "app": app, "reach": 10.0,
+                             "one_tool": set(),  # plates whose G-code never changes tool
                              "slices": lambda: [c for c in runs if "--slice" in c],
                              "read_backs": lambda: [c for c in runs if "--export-3mf" in c]})
     return fake
@@ -196,3 +199,34 @@ def test_a_value_of_our_own_snapmaker_orca_wont_load_refuses_the_file(project, t
 def test_without_snapmaker_orca_nothing_is_read_back(project, tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "run_slicer", lambda *a, **k: pytest.fail("ran a slicer that isn't there"))
     assert engine.convert(project, "Cube", ["u1"], tmp_path / "out") == (1, 0)
+
+
+# ------------------------------------------- a plate's own filaments (SB-12) ----
+
+def test_a_plates_filaments_are_its_own_objects(tmp_path):
+    def of(**kw):
+        with zipfile.ZipFile(bambu_project(tmp_path / f"{len(list(tmp_path.iterdir()))}.3mf", **kw)) as z:
+            return check.u1.plate_filaments(z)
+    assert of() == {1: {1, 3, 5}, 2: {1, 3, 5}}                         # every plate's cube painted in slots 3 and 5
+    assert of(painted_plates={0}) == {1: {1, 3, 5}, 2: {1}}             # a painted model, and a plain part beside it
+    assert of(painted_plates=set(), extruder=4) == {1: {4}, 2: {4}}     # plain, on the filament its object names
+    assert of(parts=[(1, {}), (2, {})]) == {1: {1, 2}, 2: {1, 2}}       # unpainted, a part on each of two filaments
+    assert of(paint=dict.fromkeys(range(12), 3)) == {1: {3}, 2: {3}}    # painted all over: its own filament shows nowhere
+
+
+def test_a_plain_part_on_a_plate_of_its_own_prints_with_one_tool(tmp_path, snapmaker, capsys):
+    """A painted model on plate 1 and a plain part on plate 2: three filaments in the project, one on plate 2.
+    Its G-code changes tool nowhere, and that was "the colors won't print" (a real two-plate mask, 2026-12-05)."""
+    src = bambu_project(tmp_path / "mask.3mf", painted_plates={0})
+    snapmaker.one_tool = {2}
+    assert engine.convert(src, "Mask", ["u1"], tmp_path / "out", slice_it=True) == (1, 0)
+    assert "the colors won't print" not in capsys.readouterr().out
+    assert (tmp_path / "out" / "Mask" / "Mask - Snapmaker U1.3mf").exists()
+
+
+def test_a_painted_plate_sliced_with_one_tool_still_fails(tmp_path, snapmaker, capsys):
+    src = bambu_project(tmp_path / "mask.3mf")  # both plates painted
+    snapmaker.one_tool = {2}
+    assert engine.convert(src, "Mask", ["u1"], tmp_path / "out", slice_it=True) == (0, 1)
+    assert "plate 2: 3 filaments but the G-code changes tool {0: 1} -- the colors won't print" in capsys.readouterr().out
+    assert not list((tmp_path / "out" / "Mask").glob("*.3mf"))
