@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-05)
 
 - The Snapmaker U1's prime tower is placed at the size Snapmaker Orca prints it. Snapmaker Orca builds the U1's
   tower about square from the purge it holds, whatever `prime_tower_width` says, and the U1 engine had placed it
@@ -27,6 +27,11 @@
   worked out as the Prusa files' already is. The whole project gets `no_brim` when that's every object, else the
   object alone; one Bambu Studio does brim keeps `auto_brim`, which the target works out the same way. Only for
   a Bambu printer's project: another slicer's automatic brim is its own.
+- A Prusa file's automatic brim is worked out per object. Bambu Studio sizes its automatic brim for each object
+  and leaves `brim_width` unused. PrusaSlicer has no automatic brim, and since 0.4.0 the unused width was carried
+  as a fixed brim on every object: 5 mm on Shamus Wakewatcher where OrcaSlicer prints about 6.6 mm, and 5 mm on
+  a squat model that gets none. A project-wide automatic brim now reaches every object that sets no brim type of
+  its own, and the unused width isn't carried. A brim of a set width is still carried at that width.
 - `slicerbridge despeckle` (and the MCP server's `despeckle_paint`) cleans a painted model's paint. Every
   same-color island under 1 mm² (`--min-area`) takes the color of the neighbor it shares the longest edge with,
   and the result goes to a new file, `<model> - despeckled.3mf`. A model painted from a textured OBJ carries
