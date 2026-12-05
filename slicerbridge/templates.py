@@ -16,7 +16,9 @@ Standard library only; needs the slicers in printers.SLICERS.
 """
 from __future__ import annotations
 
+import functools
 import json
+import mmap
 import re
 import plistlib
 import shutil
@@ -41,11 +43,39 @@ def app_version(slicer: Slicer) -> str:
     if slicer.app.suffix == ".app":
         with open(slicer.app / "Contents" / "Info.plist", "rb") as f:
             return plistlib.load(f)["CFBundleShortVersionString"]
-    if sys.platform == "win32" and (version := _exe_version(slicer.binary)):
+    if sys.platform == "win32" and (version := _lib_version(slicer) or _exe_version(slicer.binary)):
         return version
     run = run_slicer([slicer.binary, *slicer.cli, "--help"], timeout=120)
     found = re.search(r"\b(\d+\.\d+\.\d+(?:\.\d+)?)\b", run.stdout + run.stderr)
     return found.group(1) if found else "unknown"
+
+
+def _lib_version(slicer: Slicer) -> str | None:
+    """A Windows slicer's version from its program's DLL, where its .exe is a launcher that says another.
+
+    OrcaSlicer 2.4.2's orca-slicer.exe says 2.0.0.0, and OrcaSlicer.dll beside it has no
+    version resource; the DLL's curl user agent, "OrcaSlicer/2.4.2", is the release (SB-10).
+    """
+    if not slicer.lib:
+        return None
+    lib = slicer.binary.parent / slicer.lib
+    try:
+        stat = lib.stat()
+    except OSError:
+        return None
+    return _agent_version(lib, slicer.name.replace(" ", ""), stat.st_size, stat.st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=None)
+def _agent_version(lib: Path, app: str, size: int, mtime_ns: int) -> str | None:
+    """The version in a DLL's "<app>/<version>" user agent; searched once per build of the DLL
+    (size and mtime_ns key the cache), since app_version runs for every template and the DLL is 120 MB."""
+    if not size:
+        return None
+    agent = re.compile(re.escape(app).encode() + rb"/(\d+\.\d+\.\d+(?:\.\d+)?)\x00")
+    with open(lib, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        found = agent.search(data)
+        return found.group(1).decode() if found else None  # while the map is open: the match reads it
 
 
 def _exe_version(exe: Path) -> str | None:

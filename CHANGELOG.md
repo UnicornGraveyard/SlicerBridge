@@ -14,6 +14,11 @@
   now what the launch installs: exact versions, PyPI hashes, wheels only. `plugin/server.py` starts the packaged
   server and does nothing else. The plugin needs Python 3.12 or newer already installed, since this launch won't
   download one. `scripts/release.py plugin` no longer edits `.mcp.json`, which names no version.
+- On Windows, OrcaSlicer reads as the release it is. Its `orca-slicer.exe` is a launcher whose version resource
+  says 2.0.0 in the 2.4.2 release, so `doctor` showed OrcaSlicer 2.4.2 as `found 2.0.0` with the older-than-tested
+  warning, and its templates were stamped 2.0.0. The version now comes from `OrcaSlicer.dll` beside it, whose
+  curl user agent names the release (`OrcaSlicer/2.4.2`), and from the .exe only when the DLL doesn't say. The
+  OrcaSlicer-family templates rebuild once on Windows. Bambu Studio, PrusaSlicer and Snapmaker Orca read as before.
 - The Snapmaker U1's prime tower is placed at the size Snapmaker Orca prints it. Snapmaker Orca builds the U1's
   tower about square from the purge it holds, whatever `prime_tower_width` says, and the U1 engine had placed it
   as 30 x 40 mm: SoftMaw's (4 colors, 204 mm of model across the 270 mm bed) printed 47 x 56 mm inside its brim
