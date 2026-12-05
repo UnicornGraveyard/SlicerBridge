@@ -1032,6 +1032,10 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
         cfg = json.loads(z.read("Metadata/project_settings.config").decode())
         _i, _p, _w, boxes = on_plates(z, cfg, label)
         file_stamp = u1.stamp(z)[0]
+        try:
+            uses = u1.plate_filaments(z)
+        except (KeyError, ValueError, ET.ParseError):
+            uses = {}  # not a layout it reads: every plate is held to the project's filaments, as before
     k = len(cfg.get("filament_colour", []))
     # OrcaSlicer 2.4.2 stamps its projects BambuStudio-02.06.00.51 and then its CLI
     # refuses them as newer than itself (2.4.2): its own exports need the override.
@@ -1161,8 +1165,11 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
             if facts["manual"]:
                 result.problems.append(f"{name}: the G-code stops for a person ({dict(facts['manual'])}) -- "
                                        f"not a print-and-go multicolor file")
-            if k > 1 and len(facts["tools"]) < 2:
-                result.problems.append(f"{name}: {k} filaments but the G-code changes tool {dict(facts['tools'])} -- "
+            # Held to the filaments its own objects print in, not the project's: a plain part on a
+            # plate of its own prints with one tool beside a painted model on another (SB-12).
+            mine = len(uses[n]) if uses.get(n) else k
+            if mine > 1 and len(facts["tools"]) < 2:
+                result.problems.append(f"{name}: {mine} filaments but the G-code changes tool {dict(facts['tools'])} -- "
                                        f"the colors won't print")
             if facts["tower"]:
                 tw = facts["tower"]
