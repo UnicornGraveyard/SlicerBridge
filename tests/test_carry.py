@@ -170,8 +170,7 @@ def test_prusa_takes_the_infill_anchor_bambu_studio_names_apart(tmp_path):
     assert settings.get("infill_anchor_max") == "5" and "sparse_infill_anchor_max" not in settings
 
 
-# OrcaSlicer 2.5.3 opens a project and saves two dozen settings its own template (saved from its
-# presets) doesn't have, and no longer keeps one compose() writes for the slicers that do.
+# OrcaSlicer 2.5.3 no longer keeps one setting compose() writes for the slicers that do.
 
 def _settled(monkeypatch, written, base, reads, carried=None):
     """settle(), with OrcaSlicer's read-backs given in turn: [(settings it reads back, load errors)]."""
@@ -179,22 +178,6 @@ def _settled(monkeypatch, written, base, reads, carried=None):
     turns = iter(reads)
     monkeypatch.setattr(orca, "read_back", lambda key, settings: next(turns))
     return orca.settle("k2plus", written, carried or {}, base)
-
-
-def test_a_setting_the_slicer_adds_to_every_project_is_written_as_it_reads_it(monkeypatch):
-    base = {"layer_height": "0.2", "different_settings_to_system": [""]}
-    settings, dropped = _settled(monkeypatch, dict(base), base, [({**base, "bbl_use_printhost": "0"}, [])])
-    assert settings["bbl_use_printhost"] == "0" and dropped == {}
-
-
-def test_a_setting_the_slicer_added_follows_it_through_another_read(monkeypatch):
-    """A carried value is refused, so the file is read again: what the slicer filled in as 10 it now reads as nil."""
-    base = {"layer_height": "0.2", "wall_loops": "2", "different_settings_to_system": ["wall_loops"]}
-    written = {**base, "wall_loops": "9"}
-    first = {**base, "wall_loops": "2", "filament_retract_length_nc": ["10"]}     # 9 not taken; the key appears
-    second = {**base, "wall_loops": "2", "filament_retract_length_nc": ["nil"]}
-    settings, dropped = _settled(monkeypatch, written, base, [(first, []), (second, [])], carried={"wall_loops": "9"})
-    assert settings["filament_retract_length_nc"] == ["nil"] and list(dropped) == ["wall_loops"]
 
 
 def test_a_setting_the_template_has_that_reads_back_changed_is_still_refused(monkeypatch):
@@ -214,35 +197,3 @@ def test_nozzle_stats_new_is_left_out_for_a_slicer_that_doesnt_keep_it(monkeypat
     assert kept["extruder_nozzle_stats_new"] == ["Standard#1"]
     left_out, _ = _settled(monkeypatch, dict(written), base, [({**base, "extruder_nozzle_stats": ["Standard#1"]}, [])])
     assert "extruder_nozzle_stats_new" not in left_out and left_out["extruder_nozzle_stats"] == ["Standard#1"]
-
-
-def test_a_filaments_own_value_read_back_as_the_printers_is_written_so(monkeypatch):
-    """OrcaSlicer 2.5.3 takes what a project doesn't mark as changed from its presets again: 10 comes back nil."""
-    base = {"filament_retract_length_nc": ["10"], "different_settings_to_system": [""]}
-    written = {**base, "filament_retract_length_nc": ["10", "10", "10"]}
-    back = {**base, "filament_retract_length_nc": ["nil", "nil", "nil"]}
-    settings, dropped = _settled(monkeypatch, dict(written), base, [(back, [])])
-    assert settings["filament_retract_length_nc"] == ["nil", "nil", "nil"] and dropped == {}
-
-
-def test_a_value_of_ours_read_back_as_another_number_is_not_the_nil_case(monkeypatch):
-    """7 isn't the template's 10: compose() wrote it, and the slicer changing one of them is a refusal."""
-    from slicerbridge.errors import Refusal
-    base = {"filament_retract_length_nc": ["10"], "different_settings_to_system": [""]}
-    written = {**base, "filament_retract_length_nc": ["7", "7"]}
-    with pytest.raises(Refusal, match="reads filament_retract_length_nc back"):
-        _settled(monkeypatch, dict(written), base, [({**base, "filament_retract_length_nc": ["nil", "4"]}, [])])
-
-
-def test_a_list_of_text_the_slicer_only_respaces_is_written_its_way(monkeypatch):
-    """OrcaSlicer 2.5.3 reads the Creator 5's filament_end_gcode, one per filament, back without a trailing space."""
-    from slicerbridge.engines import orca
-    from slicerbridge.errors import Refusal
-    base = {"filament_end_gcode": ["; filament end gcode \n"], "different_settings_to_system": [""]}
-    written = {**base, "filament_end_gcode": ["; filament end gcode \n"] * 2}
-    settings, _ = _settled(monkeypatch, dict(written), base, [({**base, "filament_end_gcode": ["; filament end gcode\n"] * 2}, [])])
-    assert settings["filament_end_gcode"] == ["; filament end gcode\n"] * 2
-    assert not orca.respaced(["a b"], ["a c"]) and not orca.respaced(["a"], ["a", "a"]) and not orca.respaced("a", ["a"])
-    other = {"post_process": ["a b"], "different_settings_to_system": [""]}  # not respaced: other words
-    with pytest.raises(Refusal, match="reads post_process back"):
-        _settled(monkeypatch, dict(other), other, [({**other, "post_process": ["a c"]}, [])])

@@ -1,6 +1,8 @@
 """OrcaSlicer 2.5's packed profiles (<Vendor>.opc): read, refused when damaged, and unpacked to the JSON 2.4 shipped."""
 import json
 import struct
+import subprocess
+import zipfile
 import zlib
 from dataclasses import replace
 from pathlib import Path
@@ -278,3 +280,64 @@ def test_range_fixed_names_what_the_template_holds_off_its_preset(tmp_path):
     index = templates.preset_index("Test", slicer)
     assert templates.range_fixed("machine", "Kobra X", index) == ["retraction_distances_when_cut"]
     assert templates.range_fixed("machine", "K2 Plus", index) == templates.range_fixed("machine", "Long", index) == []
+
+
+# ------------------------------- a template as the slicer opens it, from 2.5 ----
+
+def test_only_orcaslicer_from_2_5_takes_its_templates_as_it_reopens_them(monkeypatch):
+    for version, want in (("2.4.2", False), ("2.5.0", True), ("2.5.3", True), ("3.0.1", True), ("unknown", False)):
+        monkeypatch.setattr(templates, "app_version", lambda slicer, v=version: v)
+        assert templates.reopens_from_presets(printers.SLICERS["orca"]) is want, version
+    monkeypatch.setattr(templates, "app_version", lambda slicer: "02.09.02.62")
+    assert templates.reopens_from_presets(printers.SLICERS["bambu"]) is False
+
+
+def _template(path: Path, settings: dict) -> Path:
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("Metadata/project_settings.config", json.dumps(settings))
+        z.writestr("3D/3dmodel.model", "<model/>")
+    return path
+
+
+SAVED = {"skirt_loops": "1", "filament_flow_ratio": ["1"], "hot_plate_temp": ["60"], "retraction_distances_when_cut": ["10"],
+         "different_settings_to_system": ["", "", ""], "printer_settings_id": "Test Printer 0.4 nozzle",
+         "print_settings_id": "0.2mm", "filament_settings_id": ["Test PLA"]}
+
+
+def test_a_template_is_the_settings_as_the_slicer_opens_them(tmp_path, monkeypatch):
+    """The Creator 5 on OrcaSlicer 2.5.3: saved with flow 1 and a 60 C plate, opened with 0.98 and 55 C."""
+    seen = {}
+
+    def run(cmd, timeout, cwd=None):
+        cmd = [str(c) for c in cmd]
+        seen["marks"] = templates._settings_of(Path(cmd[-1]))["different_settings_to_system"]
+        opened = {**SAVED, "filament_flow_ratio": ["0.98"], "hot_plate_temp": ["55"], "bbl_use_printhost": "0",
+                  "different_settings_to_system": ["", "", "", ""], "filament_settings_id": ["Test PLA", "Test PLA"]}
+        _template(Path(cmd[cmd.index("--outputdir") + 1]) / cmd[cmd.index("--export-3mf") + 1], opened)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(templates, "run_slicer", run)
+    saved = _template(tmp_path / "PLA.3mf", SAVED)
+    why, s = templates._as_reopened(printers.SLICERS["orca"], saved, dict(SAVED), ["retraction_distances_when_cut", "absent"], tmp_path)
+    assert why == ""
+    # one print setting marked, so the slicer works the rest out; the range fix marked, so it's kept
+    assert seen["marks"] == ["skirt_loops", "", "retraction_distances_when_cut"]
+    assert (s["filament_flow_ratio"], s["hot_plate_temp"], s["bbl_use_printhost"]) == (["0.98"], ["55"], "0")
+    # the marks and the preset names are the template's, not what the probe came back with
+    assert s["different_settings_to_system"] == ["", "", ""] and s["filament_settings_id"] == ["Test PLA"]
+    assert templates._settings_of(saved) == SAVED  # the saved file itself is the caller's to rewrite
+
+
+def test_a_template_the_slicer_wont_open_again_says_why(tmp_path, monkeypatch):
+    monkeypatch.setattr(templates, "run_slicer", lambda cmd, timeout, cwd=None: subprocess.CompletedProcess(
+        cmd, 251, "", "retraction_distances_when_cut: 0 not in range [10, 18]\nrun found error, exit"))
+    why, s = templates._as_reopened(printers.SLICERS["orca"], _template(tmp_path / "PLA.3mf", SAVED), dict(SAVED), [], tmp_path)
+    assert "couldn't open its own template again (exit 251)" in why and "not in range" in why and s == {}
+
+
+def test_a_template_with_no_marks_to_make_is_left_as_saved(tmp_path, monkeypatch):
+    def run(cmd, timeout, cwd=None):
+        raise AssertionError("the slicer isn't run")
+    monkeypatch.setattr(templates, "run_slicer", run)
+    odd = {**SAVED, "different_settings_to_system": [""]}
+    assert templates._as_reopened(printers.SLICERS["orca"], _template(tmp_path / "PLA.3mf", odd), odd, [], tmp_path) == ("", odd)

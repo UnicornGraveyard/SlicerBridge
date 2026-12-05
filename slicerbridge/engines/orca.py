@@ -940,13 +940,6 @@ def read_back(key: str, settings: dict) -> tuple[dict, list[str]]:
             return json.loads(z.read("Metadata/project_settings.config")), []
 
 
-def respaced(written, back) -> bool:
-    """Two lists of text that differ only in their spacing, item for item."""
-    return (isinstance(written, list) and isinstance(back, list) and len(written) == len(back)
-            and all(isinstance(w, str) and isinstance(b, str) and "".join(w.split()) == "".join(b.split())
-                    for w, b in zip(written, back)))
-
-
 def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, dict]:
     """(settings OrcaSlicer reads back exactly, {carried key: why it was dropped}).
 
@@ -954,7 +947,6 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
     that doesn't read back is this script's mistake and a refusal.
     """
     dropped = {}
-    added: set[str] = set()  # settings the slicer put in itself (below): its to keep changing
     slicer = SLICERS[PRINTERS[key].slicer].name
     for _ in range(4):
         back, errors = read_back(key, settings)
@@ -977,35 +969,11 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
                 elif k in SLICER_OWNED or (isinstance(settings.get(k), list) and isinstance(back.get(k), list)
                                            and back[k][:len(settings[k])] == settings[k]) or (
                         isinstance(settings.get(k), str) and isinstance(back.get(k), str)
-                        and "".join(settings[k].split()) == "".join(back[k].split())) or respaced(settings.get(k), back.get(k)):
+                        and "".join(settings[k].split()) == "".join(back[k].split())):
                     # The slicer pads a list to its own length when it loads one, and on a
                     # toolchanger keeps its own flush volumes per head (the Creator 5's come
                     # back 111 mm3 lower, in four blocks), and respaces a text value (the ZR Ultra S's
-                    # thumbnails come back "48x48/PNG, 300x300/PNG"; OrcaSlicer 2.5.3 reads the
-                    # Creator 5's "; filament end gcode \n", one per filament, back without the space
-                    # before its newline). Write what it would.
-                    settings[k] = back[k]
-                    continue
-                elif k in added or (k not in settings and k not in base):
-                    # A setting the slicer adds as it opens a project, which its own template doesn't
-                    # carry: OrcaSlicer 2.5.3 adds two dozen to a file saved from its presets
-                    # (bbl_use_printhost, filament_retract_length_nc, ...). Nothing was dropped (the
-                    # template never had it), so the file says what the slicer would, and goes on
-                    # saying it: one it first fills in as 10 it reads back as nil, "the printer's".
-                    # A key the template has and compose() lost is still the refusal below.
-                    added.add(k)
-                    if k in back:
-                        settings[k] = back[k]
-                    else:
-                        settings.pop(k, None)
-                    continue
-                elif (k not in carried and isinstance(settings.get(k), list) and isinstance(back.get(k), list)
-                      and len(back[k]) == len(settings[k]) and "nil" in back[k]
-                      and all(b in ("nil", w) for w, b in zip(settings[k], back[k]))):
-                    # A filament's own value read back as nil, "the printer's": OrcaSlicer 2.5.3 takes
-                    # what a project doesn't mark as changed from its presets again, and a preset that
-                    # doesn't set filament_retract_length_nc has none, where the template was saved
-                    # with 10. Not a carried value (those are above): written as the slicer has it.
+                    # thumbnails come back "48x48/PNG, 300x300/PNG"). Write what it would.
                     settings[k] = back[k]
                     continue
                 elif k in SLICER_OPTIONAL and k not in back:

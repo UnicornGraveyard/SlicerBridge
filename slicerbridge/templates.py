@@ -321,6 +321,59 @@ def _flat_for_cli(kind: str, name: str, index: dict) -> dict:
     return d
 
 
+# The version from which a slicer, opening a project that marks any setting as changed
+# (different_settings_to_system), takes every setting it doesn't mark from its own presets
+# again. What it takes isn't always what its command line saves from those presets: for the
+# Flashforge Creator 5's PLA, OrcaSlicer 2.5.3 saves flow 1 and a 60 C plate, and opens the
+# project with 0.98 and 55 C, 18 settings in all (22 on the 5 Pro). Every file SlicerBridge
+# writes marks something, so from this version a template is the settings as the slicer
+# opens them (_as_reopened): what it will print with. Before it, as it saves them.
+REOPENS_FROM_PRESETS = {"OrcaSlicer": (2, 5)}
+
+
+def reopens_from_presets(slicer: Slicer) -> bool:
+    """Whether this slicer, at the version installed, is one of REOPENS_FROM_PRESETS."""
+    since = REOPENS_FROM_PRESETS.get(slicer.name)
+    version = tuple(int(n) for n in re.findall(r"\d+", app_version(slicer))[:2])
+    return bool(since) and len(version) == 2 and version >= since
+
+
+def _as_reopened(slicer: Slicer, saved: Path, settings: dict, fixed: list[str], tmp: Path) -> tuple[str, dict]:
+    """("", the template's settings as the slicer opens them), or (why it couldn't, {}).
+
+    The saved template goes back in with one print setting marked as changed, its value as it
+    is, which is what makes the slicer take the rest from its presets; and with the settings
+    the template holds off its preset on purpose (range_fixed) marked as the printer's, or
+    their out-of-range preset values come back and fail the load. The marks themselves and the
+    preset names aren't the slicer's findings: they stay as the template had them.
+    """
+    marks = settings.get("different_settings_to_system")
+    mark = next((k for k in ("skirt_loops", "layer_height") if k in settings), None)
+    if not (isinstance(marks, list) and len(marks) == 3 and mark):
+        return "", settings  # no marks to make: an older or a different project layout
+    probe = tmp / f"reopen-{saved.name}"
+    shutil.copy(saved, probe)
+    _rewrite_settings(probe, {**settings, "different_settings_to_system": [
+        mark, marks[1], ";".join(sorted({k for k in marks[2].split(";") if k} | {k for k in fixed if k in settings}))]})
+    out = tmp / "reopened"
+    out.mkdir(exist_ok=True)
+    try:
+        run = run_slicer([slicer.binary, "--outputdir", out, "--export-3mf", saved.name, probe], timeout=TEMPLATE_LIMIT, cwd=tmp)
+    except subprocess.TimeoutExpired:
+        raise _Stalled(f"{slicer.name}'s command line hung opening its own template ({saved.stem}): "
+                       f"nothing was kept, run it again") from None
+    if run.returncode in CRASHES:
+        raise _Stalled(f"{slicer.name}'s command line crashed opening its own template ({saved.stem}, exit "
+                       f"{run.returncode}): nothing was kept, run it again")
+    if run.returncode != 0 or not (out / saved.name).exists():
+        tail = " | ".join(line for line in (run.stdout + run.stderr).splitlines()[-4:] if line.strip())
+        return f"{slicer.name} couldn't open its own template again (exit {run.returncode}): {tail}", {}
+    opened = _settings_of(out / saved.name)
+    for k in ("different_settings_to_system", "printer_settings_id", "print_settings_id", "filament_settings_id"):
+        opened[k] = settings[k]
+    return "", opened
+
+
 def range_fixed(kind: str, name: str, index: dict) -> list[str]:
     """The CLI_RANGE_FIXES settings a preset's template holds at another value than the preset does.
 
@@ -452,7 +505,8 @@ def build(key: str) -> list[str]:
         return problems
     flat_machine, flat_process = _flat_for_cli("machine", p.machine, index), _flat_for_cli("process", p.process, index)
     now = {"machine": current_name("machine", p.machine, index), "process": current_name("process", p.process, index),
-           "filaments": {t: current_name("filament", n, index) for t, n in p.filaments.items()}}
+           "filaments": {t: current_name("filament", n, index) for t, n in p.filaments.items()},
+           "range_fixed": range_fixed("machine", p.machine, index)}
     compat = flat_process.get("compatible_printers")
     if compat and now["machine"] not in compat:
         return [f"print preset '{now['process']}' doesn't list '{now['machine']}' as compatible"]
@@ -492,8 +546,9 @@ def build(key: str) -> list[str]:
     (dest / "meta.json").write_text(json.dumps({
         "format": FORMAT, "slicer": slicer.name, "slicer_version": app_version(slicer),
         "machine": p.machine, "process": p.process, "filaments": p.filaments,
-        "names": {**now, "filaments": {t: n for t, n in now["filaments"].items() if t in made}},
-        "range_fixed": range_fixed("machine", p.machine, index),
+        "names": {"machine": now["machine"], "process": now["process"],
+                  "filaments": {t: n for t, n in now["filaments"].items() if t in made}},
+        "range_fixed": now["range_fixed"],
         "filament_keys": filament_keys(settings, slicer),
         "slicer_adjusted": {t: a for t, a in adjusted.items() if a},
         "missing": missing,
@@ -553,6 +608,11 @@ def _one_template(slicer: Slicer, p, ftype: str, name: str, index: dict, machine
     if len(off) > MAX_ADJUSTED:
         return (f"{p.label} with {name}: {slicer.name} saved {len(off)} setting(s) other than "
                 f"its presets say: " + "; ".join(off[:5])), ()
+    if reopens_from_presets(slicer):
+        why, s = _as_reopened(slicer, out, s, now.get("range_fixed") or [], tmp)
+        if why:
+            return f"{p.label} with {name}: {why}", ()
+        _rewrite_settings(out, s)
     contradiction = off_range(s)
     if contradiction:
         return f"{name} isn't used for {p.label}: {contradiction}", ()
