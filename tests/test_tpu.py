@@ -203,11 +203,11 @@ def test_every_u1_preset_is_bundled_with_its_values():
 
 
 @pytest.mark.parametrize("src_type, preset, kind", [
-    ("TPU", "Generic TPU", "TPU"),
+    ("TPU", "Generic TPU @U1 0.4 nozzle", "TPU"),
     ("TPU-AMS", "Snapmaker TPU 95A HF @U1 0.4 nozzle", "TPU"),
-    ("PETG", "Generic PETG", "PETG"),  # it printed as PLA
-    ("PETG-HF", "Snapmaker PETG HF", "PETG"),
-    ("ABS", "Generic ABS", "ABS"),
+    ("PETG", "Generic PETG @U1 0.4 nozzle", "PETG"),  # it printed as PLA
+    ("PETG-HF", "Snapmaker PETG HF @U1 0.4 nozzle", "PETG"),
+    ("ABS", "Generic ABS @U1 0.4 nozzle", "ABS"),
 ])
 def test_a_u1_extruder_gets_its_presets_values_not_the_templates_pla(tmp_path, src_type, preset, kind):
     src = _project(tmp_path, ["PLA", src_type])
@@ -253,7 +253,23 @@ def test_a_u1_projects_own_preset_keeps_its_values(tmp_path):
 def test_an_older_u1_file_whose_tpu_kept_the_pla_values_gets_the_tpus(tmp_path):
     src = _u1_source(tmp_path, "Generic TPU", "220")  # 0.4.3 wrote Generic TPU on the template's PLA
     s = _settings(_u1(tmp_path, src))
-    assert s["nozzle_temperature"][1] == u1.u1_filaments()["presets"]["Generic TPU"]["values"]["nozzle_temperature"]
+    now = "Generic TPU @U1 0.4 nozzle"  # what Snapmaker Orca 2.4.2 calls it
+    assert s["filament_settings_id"][1] == now
+    assert s["nozzle_temperature"][1] == u1.u1_filaments()["presets"][now]["values"]["nozzle_temperature"]
+
+
+def test_every_preset_snapmaker_orca_renamed_is_read_by_its_old_name():
+    """2.4.2 gave the U1's presets their nozzle. A file 0.5.0 wrote names 2.4.1's: each must reach a bundled one."""
+    bundled = u1.u1_filaments()["presets"]
+    assert u1.RENAMED and set(u1.RENAMED.values()) <= set(bundled) and not set(u1.RENAMED) & set(bundled)
+    assert set(u1.U1_PRESETS.values()) <= set(bundled)
+    assert all(new == f"{old} @U1 0.4 nozzle" for old, new in u1.RENAMED.items())
+
+
+def test_only_a_u1_projects_old_name_is_renamed(tmp_path):
+    """Bambu Studio's X1C has a "Generic ABS" of its own: a Bambu project's goes by its type, as it did."""
+    f = _u1(tmp_path, _project(tmp_path, ["PLA", "ABS"]))
+    assert _settings(f)["filament_settings_id"][1] == u1.U1_PRESETS["ABS"] == "Generic ABS @U1 0.4 nozzle"
 
 
 def test_check_3b_fails_a_u1_tpu_printed_as_pla(tmp_path):

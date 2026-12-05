@@ -2,6 +2,12 @@
 
 ## 0.6.0 (2026-12-05)
 
+- A Snapmaker U1 file names its filaments as Snapmaker Orca 2.4.2 does. 2.4.2 gave every U1 filament preset its
+  nozzle: 2.4.1's `Generic ABS` is `Generic ABS @U1 0.4 nozzle`, and eleven more the U1 engine uses were renamed
+  the same way. U1 files named the old ones, which 2.4.2 no longer has, and `scripts/u1_filaments.py` couldn't
+  read them. The bundled values are 2.4.2's now. Two moved: Snapmaker PETG HF purges 15 mm³ onto the tower
+  where it purged 50, and Generic PVA has a filament id. A U1 file an older SlicerBridge wrote, put back in, is
+  read by its old names and written with the new ones.
 - The Snapmaker U1's prime tower is placed at the size Snapmaker Orca prints it. Snapmaker Orca builds the U1's
   tower about square from the purge it holds, whatever `prime_tower_width` says, and the U1 engine had placed it
   as 30 x 40 mm: SoftMaw's (4 colors, 204 mm of model across the 270 mm bed) printed 47 x 56 mm inside its brim
