@@ -85,6 +85,10 @@ SLICER_WORKAROUNDS = {"staggered_inner_seams": "0"}
 ORCA_NAMES = {("ironing_pattern", "zig-zag"): "rectilinear", ("support_ironing_pattern", "zig-zag"): "rectilinear"}
 # Settings the slicer recomputes for its own machine on load: what it reads back is written.
 SLICER_OWNED = {"flush_volumes_matrix", "flush_volumes_vector", "flush_multiplier"}
+# Settings compose() writes that not every slicer keeps: Bambu Studio and OrcaSlicer 2.4.2 save
+# extruder_nozzle_stats_new beside extruder_nozzle_stats, OrcaSlicer 2.5.3 only the latter. One
+# the slicer doesn't read back is left out of its file.
+SLICER_OPTIONAL = {"extruder_nozzle_stats_new"}
 # The filament every part's walls and infill print in, set project-wide. Bambu Studio 2.9's
 # default is 0, each part its own filament, and any other number puts every part's walls or
 # infill in that filament. Snapmaker Orca's default is 1, and there each part's own filament
@@ -937,6 +941,7 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
     that doesn't read back is this script's mistake and a refusal.
     """
     dropped = {}
+    added: set[str] = set()  # settings the slicer put in itself (below): its to keep changing
     slicer = SLICERS[PRINTERS[key].slicer].name
     for _ in range(4):
         back, errors = read_back(key, settings)
@@ -965,6 +970,22 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
                     # back 111 mm3 lower, in four blocks), and respaces a text value (the ZR Ultra S's
                     # thumbnails come back "48x48/PNG, 300x300/PNG"). Write what it would.
                     settings[k] = back[k]
+                    continue
+                elif k in added or (k not in settings and k not in base):
+                    # A setting the slicer adds as it opens a project, which its own template doesn't
+                    # carry: OrcaSlicer 2.5.3 adds two dozen to a file saved from its presets
+                    # (bbl_use_printhost, filament_retract_length_nc, ...). Nothing was dropped (the
+                    # template never had it), so the file says what the slicer would, and goes on
+                    # saying it: one it first fills in as 10 it reads back as nil, "the printer's".
+                    # A key the template has and compose() lost is still the refusal below.
+                    added.add(k)
+                    if k in back:
+                        settings[k] = back[k]
+                    else:
+                        settings.pop(k, None)
+                    continue
+                elif k in SLICER_OPTIONAL and k not in back:
+                    del settings[k]  # written for the slicers that keep it; this one doesn't
                     continue
                 else:
                     raise Refusal(f"{slicer} reads {k} back as {back.get(k)!r}, written {settings.get(k)!r} "

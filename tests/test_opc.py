@@ -45,10 +45,10 @@ SETTINGS = [
     ("support_line_width", opc.FLOAT_OR_PERCENT, struct.pack("<dB", 110.0, 1), "110%"),
     ("retraction_minimum_travel", opc.FLOAT_OR_PERCENT + V, struct.pack("<QdBdBdB", 3, 1.0, 0, 50.0, 1, NAN, 0),
      ["1", "50%", "nil"]),
-    ("thumbnail_size", opc.POINT, struct.pack("<2d", 50.0, 50.0), "50x50"),
+    ("bed_mesh_min", opc.POINT, struct.pack("<2d", 0.0, 0.0), "0,0"),  # not 0x0: OrcaSlicer reads that as hex
     ("printable_area", opc.POINT + V, struct.pack("<Q8d", 4, 0, 0, 350, 0, 350, 350.5, 0, 350.5),
      ["0x0", "350x0", "350x350.5", "0x350.5"]),
-    ("extruder_offset3", opc.POINT3, struct.pack("<3d", 1.0, 2.0, 3.5), "1x2x3.5"),
+    ("extruder_offset3", opc.POINT3, struct.pack("<3d", 1.0, 2.0, 3.5), "1,2,3.5"),
     ("enable_prime_tower", opc.BOOL, b"\x01", "1"),
     ("retract_when_changing_layer", opc.BOOL + V, struct.pack("<Q3B", 3, 1, 0, opc.BOOL_NIL), ["1", "0", "nil"]),
     ("seam_position", opc.ENUM, enum(1), "aligned"),
@@ -224,3 +224,47 @@ def test_a_slicer_with_packed_presets_is_read_through_the_cache(tmp_path, monkey
     assert set(index) == {("machine", "fdm_test_common"), ("machine", "Test Printer 0.4 nozzle")}
     flat = templates.flatten("machine", "Test Printer 0.4 nozzle", index)
     assert (flat["layer_height"], flat["enable_prime_tower"], flat["instantiation"]) == ("0.2", "1", "true")
+
+
+# ------------------------------------------------- presets the slicer renamed ----
+
+def _json_presets(tmp_path, presets: dict) -> printers.Slicer:
+    slicer = _slicer(tmp_path)
+    for (kind, file), d in presets.items():
+        folder = slicer.bundled_profiles / "Test" / kind
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / file).write_text(json.dumps(d), encoding="utf-8")
+    return slicer
+
+
+def test_a_renamed_preset_is_found_under_its_old_names(tmp_path):
+    """OrcaSlicer 2.5: "Creality Generic PLA @K2-all" is "Generic PLA @Creality K2-all", renamed_from the old one."""
+    slicer = _json_presets(tmp_path, {
+        ("filament", "new.json"): {"name": "Generic PLA @Test", "renamed_from": "Test Generic PLA; Test PLA (old)"},
+        ("filament", "petg.json"): {"name": "Generic PETG @Test"}})
+    index = templates.preset_index("Test", slicer)
+    new = slicer.bundled_profiles / "Test" / "filament" / "new.json"
+    assert index[("filament", "Test Generic PLA")] == index[("filament", "Test PLA (old)")] == new
+    assert templates.current_name("filament", "Test Generic PLA", index) == "Generic PLA @Test"
+    assert templates.current_name("filament", "Generic PETG @Test", index) == "Generic PETG @Test"
+    assert templates.current_name("filament", "no such preset", index) == "no such preset"
+
+
+def test_a_preset_still_called_that_wins_over_one_renamed_from_it(tmp_path):
+    slicer = _json_presets(tmp_path, {
+        ("filament", "a.json"): {"name": "Generic PLA"},
+        ("filament", "b.json"): {"name": "Generic PLA v2", "renamed_from": "Generic PLA"}})
+    index = templates.preset_index("Test", slicer)
+    assert index[("filament", "Generic PLA")].name == "a.json"
+
+
+def test_a_printers_names_are_the_tables_until_its_template_says_otherwise(tmp_path, monkeypatch):
+    monkeypatch.setattr(templates, "TEMPLATES", tmp_path)
+    p = printers.PRINTERS["k2plus"]
+    assert templates.names("k2plus") == {"machine": p.machine, "process": p.process, "filaments": dict(p.filaments)}
+    now = {"machine": p.machine, "process": p.process, "filaments": {"PLA": "Generic PLA @Creality K2-all"}}
+    (tmp_path / "k2plus").mkdir()
+    (tmp_path / "k2plus" / "meta.json").write_text(json.dumps({"names": now}), encoding="utf-8")
+    assert templates.names("k2plus") == now
+    (tmp_path / "k2plus" / "meta.json").write_text(json.dumps({"format": 2}), encoding="utf-8")  # built by 0.6.0
+    assert templates.names("k2plus")["filaments"] == dict(p.filaments)

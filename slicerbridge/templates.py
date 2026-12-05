@@ -73,19 +73,53 @@ def preset_index(vendor: str, slicer: Slicer = SLICERS["orca"]) -> dict:
     Filament presets may inherit from the slicer's shared filament library
     (OrcaSlicer's OrcaFilamentLibrary), so that's indexed too -- under the
     vendor's own, which wins a name clash.
+
+    A preset the slicer has renamed is found under its old names too (`renamed_from`), where
+    no preset of that name is left: OrcaSlicer 2.5 renamed a quarter of the presets the printer
+    tables name ("Creality Generic PLA @K2-all" is "Generic PLA @Creality K2-all"), and keeps
+    each one's old names with it. current_name() says what such a preset is called now.
     """
-    index = {}
+    index, renamed = {}, {}
     folders = ([(slicer.library, ("filament",))] if slicer.library else []) + [(vendor, ("machine", "process", "filament"))]
     for folder, kinds in folders:
         for kind in kinds:
             for f in (slicer.profiles / folder / kind).rglob("*.json"):
                 try:
-                    name = json.loads(f.read_text(encoding="utf-8")).get("name")
+                    d = json.loads(f.read_text(encoding="utf-8"))
                 except (ValueError, OSError):
                     continue
+                name = d.get("name") if isinstance(d, dict) else None
                 if name:
                     index[(kind, name)] = f
+                    for old in str(d.get("renamed_from") or "").split(";"):
+                        if old.strip():
+                            renamed[(kind, old.strip())] = f
+    for was, f in renamed.items():
+        index.setdefault(was, f)
     return index
+
+
+def current_name(kind: str, name: str, index: dict) -> str:
+    """What the slicer calls the preset found as `name`: itself, or the name it was renamed to."""
+    f = index.get((kind, name))
+    try:
+        return (json.loads(f.read_text(encoding="utf-8")).get("name") or name) if f else name
+    except (OSError, ValueError, AttributeError):
+        return name
+
+
+def names(key: str) -> dict:
+    """{"machine", "process", "filaments": {type: preset}}: a printer's presets as its slicer names them.
+
+    The printer table's names, each followed through the installed slicer's renames when its
+    template was built (meta.json). The table's own where there's no template to say.
+    """
+    p = PRINTERS[key]
+    try:
+        kept = json.loads((TEMPLATES / key / "meta.json").read_text(encoding="utf-8")).get("names")
+    except (OSError, ValueError):
+        kept = None
+    return kept or {"machine": p.machine, "process": p.process, "filaments": dict(p.filaments)}
 
 
 def filament_keys(settings: dict, slicer: Slicer) -> list[str]:
@@ -238,7 +272,8 @@ def _for_cli(kind: str, name: str, index: dict, tmp: Path, printer: str | None =
     """
     d = _flat_for_cli(kind, name, index)
     d.pop("inherits", None)
-    d.update({"name": name, "from": "system", "instantiation": "true"})
+    d.pop("renamed_from", None)
+    d.update({"name": current_name(kind, name, index), "from": "system", "instantiation": "true"})
     if printer and not d.get("compatible_printers") and not d.get("compatible_printers_condition"):
         d["compatible_printers"] = [printer]
     out = tmp / f"{kind}-{len(list(tmp.glob(f'{kind}-*')))}.json"
@@ -374,9 +409,11 @@ def build(key: str) -> list[str]:
     if problems:
         return problems
     flat_machine, flat_process = _flat_for_cli("machine", p.machine, index), _flat_for_cli("process", p.process, index)
+    now = {"machine": current_name("machine", p.machine, index), "process": current_name("process", p.process, index),
+           "filaments": {t: current_name("filament", n, index) for t, n in p.filaments.items()}}
     compat = flat_process.get("compatible_printers")
-    if compat and p.machine not in compat:
-        return [f"print preset '{p.process}' doesn't list '{p.machine}' as compatible"]
+    if compat and now["machine"] not in compat:
+        return [f"print preset '{now['process']}' doesn't list '{now['machine']}' as compatible"]
 
     dest = TEMPLATES / key
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -384,12 +421,12 @@ def build(key: str) -> list[str]:
         _cube(tmp / "cube.stl")
         (tmp / "out").mkdir()
         machine = _for_cli("machine", p.machine, index, tmp)
-        process = _for_cli("process", p.process, index, tmp, p.machine)
+        process = _for_cli("process", p.process, index, tmp, now["machine"])
         made, adjusted, missing = {}, {}, {}
         for ftype, name in p.filaments.items():
             try:
                 why, out = _one_template(slicer, p, ftype, name, index, machine, process, flat_machine, flat_process,
-                                         tmp)
+                                         tmp, now)
             except _Stalled as e:
                 return [str(e)]  # nothing kept: the next run builds them all again
             if why and ftype == "PLA":
@@ -413,6 +450,7 @@ def build(key: str) -> list[str]:
     (dest / "meta.json").write_text(json.dumps({
         "format": FORMAT, "slicer": slicer.name, "slicer_version": app_version(slicer),
         "machine": p.machine, "process": p.process, "filaments": p.filaments,
+        "names": {**now, "filaments": {t: n for t, n in now["filaments"].items() if t in made}},
         "filament_keys": filament_keys(settings, slicer),
         "slicer_adjusted": {t: a for t, a in adjusted.items() if a},
         "missing": missing,
@@ -430,7 +468,7 @@ def _settings_of(path: Path) -> dict:
 
 
 def _one_template(slicer: Slicer, p, ftype: str, name: str, index: dict, machine: Path, process: Path,
-                  flat_machine: dict, flat_process: dict, tmp: Path) -> tuple[str, tuple]:
+                  flat_machine: dict, flat_process: dict, tmp: Path, now: dict) -> tuple[str, tuple]:
     """("", (adjusted settings, saved file)) for one filament type's template, or (why not, ())."""
     if ("filament", name) not in index:
         return f"no filament preset '{name}' in {slicer.profiles / p.vendor}", ()
@@ -458,7 +496,7 @@ def _one_template(slicer: Slicer, p, ftype: str, name: str, index: dict, machine
         return f"{slicer.name} couldn't save {p.label} with {name} (exit {run.returncode}): {tail}", ()
     s = _settings_of(out)
     got = (s.get("printer_settings_id"), s.get("print_settings_id"), s.get("filament_settings_id"))
-    if got != (p.machine, p.process, [name]):
+    if got != (now["machine"], now["process"], [now["filaments"][ftype]]):
         return f"{slicer.name} saved {got} for {p.label}, not the presets asked for", ()
     if slicer.name == "Bambu Studio":
         # Bambu Studio's CLI swaps in "safe" machine limits for cloud slicing

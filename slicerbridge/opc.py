@@ -104,8 +104,9 @@ def _float_or_percent(r: _Reader) -> str:
     return "nil" if math.isnan(v) else _number(v) + ("%" if percent else "")
 
 
-def _point(xy) -> str:
-    return "x".join(_number(c) for c in xy)
+def _point(xy, sep: str = "x") -> str:
+    """A point in a list is 350x0. One on its own is 0,0: OrcaSlicer reads "0x0" there as a hex number and refuses it."""
+    return sep.join(_number(c) for c in xy)
 
 
 def _enum(r: _Reader, enums: list[str], scalar: bool):
@@ -150,13 +151,13 @@ def _value(r: _Reader, kind: int, enums: list[str]):
     if kind == FLOAT_OR_PERCENT + VECTOR:
         return [_float_or_percent(r) for _ in range(r.count(9))]
     if kind == POINT:
-        return _point(r.unpack("2d"))
+        return _point(r.unpack("2d"), ",")
     if kind == POINT + VECTOR:
         n = r.count(16)
         flat = r.unpack(f"{2 * n}d") if n else ()
         return [_point(flat[i:i + 2]) for i in range(0, len(flat), 2)]
     if kind == POINT3:
-        return _point(r.unpack("3d"))
+        return _point(r.unpack("3d"), ",")
     if kind == BOOL:
         return "1" if r.u8() else "0"
     if kind == BOOL + VECTOR:
