@@ -857,7 +857,9 @@ def compose(key: str, meta: dict, tsettings: dict, src_cfg: dict, ordered: list[
             s[k] = v
             changed.add(k)
     changed |= absolute_line_widths(s)
-    machine_changed = set()
+    # What the template holds other than the printer's preset does (templates.range_fixed): marked, or
+    # OrcaSlicer 2.5.3 takes the preset's value back.
+    machine_changed = {k for k in meta.get("range_fixed") or () if k in s}
     rects = verify.exclusion_rects(s)
     if rects != verify.exclusion_rects(s, quads=True):
         pts = [tuple(float(c) for c in p.split("x")) for p in s["printable_area"]]
@@ -983,6 +985,15 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
                         settings[k] = back[k]
                     else:
                         settings.pop(k, None)
+                    continue
+                elif (k not in carried and isinstance(settings.get(k), list) and isinstance(back.get(k), list)
+                      and len(back[k]) == len(settings[k]) and "nil" in back[k]
+                      and all(b in ("nil", w) for w, b in zip(settings[k], back[k]))):
+                    # A filament's own value read back as nil, "the printer's": OrcaSlicer 2.5.3 takes
+                    # what a project doesn't mark as changed from its presets again, and a preset that
+                    # doesn't set filament_retract_length_nc has none, where the template was saved
+                    # with 10. Not a carried value (those are above): written as the slicer has it.
+                    settings[k] = back[k]
                     continue
                 elif k in SLICER_OPTIONAL and k not in back:
                     del settings[k]  # written for the slicers that keep it; this one doesn't

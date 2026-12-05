@@ -268,3 +268,13 @@ def test_a_printers_names_are_the_tables_until_its_template_says_otherwise(tmp_p
     assert templates.names("k2plus") == now
     (tmp_path / "k2plus" / "meta.json").write_text(json.dumps({"format": 2}), encoding="utf-8")  # built by 0.6.0
     assert templates.names("k2plus")["filaments"] == dict(p.filaments)
+
+
+def test_range_fixed_names_what_the_template_holds_off_its_preset(tmp_path):
+    slicer = _json_presets(tmp_path, {
+        ("machine", "x.json"): {"name": "Kobra X", "retraction_distances_when_cut": ["0"], "enable_long_retraction_when_cut": "0"},
+        ("machine", "ok.json"): {"name": "K2 Plus", "retraction_distances_when_cut": ["18"], "enable_long_retraction_when_cut": "0"},
+        ("machine", "on.json"): {"name": "Long", "retraction_distances_when_cut": ["0"], "enable_long_retraction_when_cut": "1"}})
+    index = templates.preset_index("Test", slicer)
+    assert templates.range_fixed("machine", "Kobra X", index) == ["retraction_distances_when_cut"]
+    assert templates.range_fixed("machine", "K2 Plus", index) == templates.range_fixed("machine", "Long", index) == []

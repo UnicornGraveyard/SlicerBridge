@@ -262,6 +262,7 @@ def test_a_failed_type_leaves_the_printers_other_templates_built(tmp_path, monke
     monkeypatch.setattr(templates, "preset_index", lambda vendor, slicer: {
         ("machine", p.machine): exe, ("process", p.process): exe})
     monkeypatch.setattr(templates, "_flat_for_cli", lambda kind, name, index: {})
+    monkeypatch.setattr(templates, "range_fixed", lambda kind, name, index: [])
     monkeypatch.setattr(templates, "_for_cli", lambda kind, name, index, tmp, printer=None: exe)
     monkeypatch.setattr(templates, "filament_keys", lambda settings, slicer: [])
     monkeypatch.setattr(templates, "app_version", lambda slicer: "2.4.2")
@@ -295,6 +296,7 @@ def test_a_slicer_that_hangs_or_crashes_twice_keeps_nothing(tmp_path, monkeypatc
     monkeypatch.setattr(templates, "preset_index", lambda vendor, slicer: {
         ("machine", p.machine): exe, ("process", p.process): exe, **{("filament", n): exe for n in p.filaments.values()}})
     monkeypatch.setattr(templates, "_flat_for_cli", lambda kind, name, index: {})
+    monkeypatch.setattr(templates, "range_fixed", lambda kind, name, index: [])
     monkeypatch.setattr(templates, "_for_cli", lambda kind, name, index, tmp, printer=None: exe)
     runs = []
 

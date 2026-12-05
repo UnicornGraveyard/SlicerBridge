@@ -321,6 +321,18 @@ def _flat_for_cli(kind: str, name: str, index: dict) -> dict:
     return d
 
 
+def range_fixed(kind: str, name: str, index: dict) -> list[str]:
+    """The CLI_RANGE_FIXES settings a preset's template holds at another value than the preset does.
+
+    A file has to say so (different_settings_to_system): OrcaSlicer 2.5.3 takes every setting a
+    project doesn't mark as changed from the printer's own presets again as it opens it, and the
+    Kobra X's long-retraction distance came back the preset's 0, out of range, though the file said 10.
+    """
+    raw, fixed = flatten(kind, name, index), _flat_for_cli(kind, name, index)
+    return sorted(k for k in CLI_RANGE_FIXES
+                  if k in raw and (raw[k] if isinstance(raw[k], list) else [raw[k]]) != fixed[k])
+
+
 def _norm(key: str, v) -> list[str]:
     """A setting as a list of canonical strings: "0.50" == "0.5", "a,b" == ["a", "b"], "" == []."""
     items = v if isinstance(v, list) else [v]
@@ -481,6 +493,7 @@ def build(key: str) -> list[str]:
         "format": FORMAT, "slicer": slicer.name, "slicer_version": app_version(slicer),
         "machine": p.machine, "process": p.process, "filaments": p.filaments,
         "names": {**now, "filaments": {t: n for t, n in now["filaments"].items() if t in made}},
+        "range_fixed": range_fixed("machine", p.machine, index),
         "filament_keys": filament_keys(settings, slicer),
         "slicer_adjusted": {t: a for t, a in adjusted.items() if a},
         "missing": missing,

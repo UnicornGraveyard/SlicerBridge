@@ -214,3 +214,20 @@ def test_nozzle_stats_new_is_left_out_for_a_slicer_that_doesnt_keep_it(monkeypat
     assert kept["extruder_nozzle_stats_new"] == ["Standard#1"]
     left_out, _ = _settled(monkeypatch, dict(written), base, [({**base, "extruder_nozzle_stats": ["Standard#1"]}, [])])
     assert "extruder_nozzle_stats_new" not in left_out and left_out["extruder_nozzle_stats"] == ["Standard#1"]
+
+
+def test_a_filaments_own_value_read_back_as_the_printers_is_written_so(monkeypatch):
+    """OrcaSlicer 2.5.3 takes what a project doesn't mark as changed from its presets again: 10 comes back nil."""
+    base = {"filament_retract_length_nc": ["10"], "different_settings_to_system": [""]}
+    written = {**base, "filament_retract_length_nc": ["10", "10", "10"]}
+    back = {**base, "filament_retract_length_nc": ["nil", "nil", "nil"]}
+    settings, dropped = _settled(monkeypatch, dict(written), base, [(back, [])])
+    assert settings["filament_retract_length_nc"] == ["nil", "nil", "nil"] and dropped == {}
+
+
+def test_a_value_read_back_as_another_number_is_not_the_nil_case(monkeypatch):
+    from slicerbridge.errors import Refusal
+    base = {"filament_retract_length_nc": ["10"], "different_settings_to_system": [""]}
+    written = {**base, "filament_retract_length_nc": ["10", "10"]}
+    with pytest.raises(Refusal, match="reads filament_retract_length_nc back"):
+        _settled(monkeypatch, dict(written), base, [({**base, "filament_retract_length_nc": ["nil", "4"]}, [])])
