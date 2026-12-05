@@ -50,6 +50,7 @@ class Slicer:
     exe: str = ""  # the macOS binary's name, when it isn't the slicer's name without spaces
     cli: tuple = ()  # arguments its command line needs before any other
     cask: str = ""  # its Homebrew cask, installed on macOS when the slicer isn't found
+    lib: str = ""  # on Windows, the DLL beside the .exe whose build says the version, where the .exe's doesn't
 
     @property
     def binary(self) -> Path:
@@ -159,7 +160,8 @@ def file_safe(text: str) -> str:
 SLICERS = {
     "orca":  Slicer("OrcaSlicer", _app("SLICERBRIDGE_ORCASLICER", *_installs(
         mac=("/Applications/OrcaSlicer.app", "~/Applications/OrcaSlicer.app"),
-        windows=(r"%ProgramFiles%\OrcaSlicer\orca-slicer.exe",))), "OrcaFilamentLibrary", cask="orcaslicer"),
+        windows=(r"%ProgramFiles%\OrcaSlicer\orca-slicer.exe",))), "OrcaFilamentLibrary", cask="orcaslicer",
+                   lib="OrcaSlicer.dll"),
     "bambu": Slicer("Bambu Studio", _app("SLICERBRIDGE_BAMBU_STUDIO", *_installs(
         mac=("/Applications/BambuStudio.app", "~/Applications/BambuStudio.app"),
         windows=(r"%ProgramFiles%\Bambu Studio\bambu-studio.exe",)))),
