@@ -58,7 +58,8 @@ class Slicer:
         return self.app
 
     @property
-    def profiles(self) -> Path:
+    def bundled_profiles(self) -> Path:
+        """The profiles folder the slicer ships."""
         if self.app.suffix == ".app":
             return self.app / "Contents" / "Resources" / "profiles"
         # an extracted AppImage or a Windows install: resources/ beside or above the binary
@@ -66,6 +67,18 @@ class Slicer:
             if (d / "profiles").is_dir():
                 return d / "profiles"
         return self.app.parent / "resources" / "profiles"
+
+    @property
+    def profiles(self) -> Path:
+        """A folder of the slicer's presets as JSON: <vendor>/<machine|process|filament>/<preset>.json.
+
+        The one it ships, up to OrcaSlicer 2.4. From 2.5 OrcaSlicer ships a packed cache per vendor
+        (<Vendor>.opc) and no JSON: those are unpacked into SlicerBridge's cache, once per slicer
+        build (opc.unpacked), and that folder is the answer.
+        """
+        from . import opc
+        bundled = self.bundled_profiles
+        return opc.unpacked(bundled, cache_dir()) if opc.packed(bundled) else bundled
 
     @property
     def installed(self) -> bool:
