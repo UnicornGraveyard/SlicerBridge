@@ -1,12 +1,14 @@
-# The lock for the Claude plugin's MCP server. .mcp.json starts the server with
-# `uvx slicerbridge==<version> mcp`, and Anthropic's directory reads this project's uv.lock,
-# next to it, for the exact versions, PyPI sources and hashes behind that launcher. Claude Code
-# versions with a locked launch install exactly this set; older ones (2.1.143 here) run plain
-# uvx, which resolves the pinned version's dependencies itself. After a release is on PyPI,
-# `python scripts/release.py plugin <version>` moves the pins and relocks.
+# The Claude plugin's MCP server, as a uv project. .mcp.json starts it with
+# `uv run --project ${CLAUDE_PLUGIN_ROOT} --frozen --isolated --no-dev --no-build --no-config
+# --no-python-downloads ${CLAUDE_PLUGIN_ROOT}/server.py`: uv installs exactly what uv.lock
+# names, from PyPI, by hash, as wheels, and runs server.py in it. That's the form Anthropic's
+# directory asks for, and this pin and the lock are the only places the launch reads a version
+# from. After a release is on PyPI, `python scripts/release.py plugin <version>` moves the pin
+# and relocks.
 #
 # The lock covers Python 3.12+: that keeps it well under the directory's 256 KiB per-file
 # limit (3.10 and 3.11 wheels add 95 KB of hashes). The package itself still runs on 3.10.
+# --no-python-downloads means uv won't fetch a Python: the plugin needs a 3.12+ installed.
 [project]
 name = "slicerbridge-claude-plugin"
 version = "0.5.0"

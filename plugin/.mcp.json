@@ -1,10 +1,18 @@
 {
   "mcpServers": {
     "slicerbridge": {
-      "command": "uvx",
+      "command": "uv",
       "args": [
-        "slicerbridge==0.5.0",
-        "mcp"
+        "run",
+        "--project",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--frozen",
+        "--isolated",
+        "--no-dev",
+        "--no-build",
+        "--no-config",
+        "--no-python-downloads",
+        "${CLAUDE_PLUGIN_ROOT}/server.py"
       ],
       "env": {
         "SLICERBRIDGE_ORCASLICER": "${user_config.orcaslicer}",

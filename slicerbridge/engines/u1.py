@@ -70,23 +70,32 @@ DEFAULT_PROFILE = "Snapmaker PLA SnapSpeed @U1"
 # Plain TPU gets Generic TPU, 240 C and 3.2 mm^3/s like Bambu's own Generic TPU; Bambu's
 # TPU for AMS (about 68D), which the U1 has no preset for, Snapmaker's TPU 95A HF, at
 # 230 C like it. PLA keeps the template's. Any other type is refused: Snapmaker Orca
-# 2.4.1 has no HIPS for the U1, and a type printed as another prints at its temperature.
+# 2.4.2 has no HIPS for the U1, and a type printed as another prints at its temperature.
+#
+# The names are Snapmaker Orca 2.4.2's, which gave every U1 preset its nozzle: 2.4.1's
+# "Generic ABS" is "Generic ABS @U1 0.4 nozzle" (2026-12-05). PETG-HF stays on Snapmaker's
+# PETG HF, as before: 2.4.2 added a Generic PETG HF, 15 C cooler and a different filament.
 U1_PRESETS = {
-    "PETG": "Generic PETG",
-    "PETG-HF": "Snapmaker PETG HF",
-    "PCTG": "Generic PCTG",
-    "ABS": "Generic ABS",
+    "PETG": "Generic PETG @U1 0.4 nozzle",
+    "PETG-HF": "Snapmaker PETG HF @U1 0.4 nozzle",
+    "PCTG": "Generic PCTG @U1 0.4 nozzle",
+    "ABS": "Generic ABS @U1 0.4 nozzle",
     "ASA": "Generic ASA @U1 0.4 nozzle",
-    "PC": "Generic PC",
-    "PA": "Generic PA",
-    "PLA-CF": "Generic PLA-CF",
-    "PETG-CF": "Generic PETG-CF",
-    "PA-CF": "Generic PA-CF",
-    "PVA": "Generic PVA",
-    "BVOH": "Generic BVOH",
-    "TPU": "Generic TPU",
+    "PC": "Generic PC @U1 0.4 nozzle",
+    "PA": "Generic PA @U1 0.4 nozzle",
+    "PLA-CF": "Generic PLA-CF @U1 0.4 nozzle",
+    "PETG-CF": "Generic PETG-CF @U1 0.4 nozzle",
+    "PA-CF": "Generic PA-CF @U1 0.4 nozzle",
+    "PVA": "Generic PVA @U1 0.4 nozzle",
+    "BVOH": "Generic BVOH @U1 0.4 nozzle",
+    "TPU": "Generic TPU @U1 0.4 nozzle",
     "TPU-AMS": "Snapmaker TPU 95A HF @U1 0.4 nozzle",
 }
+# What Snapmaker Orca 2.4.1 called the twelve it renamed, and SlicerBridge wrote into U1 files
+# up to 0.5.0. A U1 project naming one is read as the preset it became (slot_filament).
+RENAMED = {old: f"{old} @U1 0.4 nozzle" for old in (
+    "Generic PETG", "Snapmaker PETG HF", "Generic PCTG", "Generic ABS", "Generic PC", "Generic PA",
+    "Generic PLA-CF", "Generic PETG-CF", "Generic PA-CF", "Generic PVA", "Generic BVOH", "Generic TPU")}
 # Those presets' values for one extruder, each through its inherits chain in Snapmaker
 # Orca's profiles: written by scripts/u1_filaments.py, so a file needs no Snapmaker Orca.
 FILAMENTS = DATA / "filaments.json"
@@ -160,13 +169,17 @@ def slot_filament(f: dict, slot: int, src_cfg: dict, pla: str, bundled: dict) ->
     """(filament_type, preset, {setting: value}, note) for the extruder printing source slot `slot`.
 
     A slot on a preset in FILAMENTS gets its values there: an older SlicerBridge U1 file's
-    TPU kept the template's PLA ones. A U1 project's own slot keeps its preset and values,
+    TPU kept the template's PLA ones. A U1 project naming a preset by what Snapmaker Orca
+    2.4.1 called it (RENAMED) is on the preset it became. Only a U1 project: Bambu Studio's
+    X1C has a "Generic ABS" of its own. A U1 project's own slot keeps its preset and values,
     whatever its type. Otherwise the type's U1_PRESETS preset; PLA keeps the template's
     values under `pla`; any other type is refused (U1_PRESETS).
     """
     t = f["type"]
     names = src_cfg.get("filament_settings_id")
     name = names[slot - 1] if isinstance(names, list) and slot <= len(names) else ""
+    if is_u1_project(src_cfg):
+        name = RENAMED.get(name, name)
     if name in bundled["presets"]:
         return bundled["presets"][name]["filament_type"], name, bundled["presets"][name]["values"], ""
     if is_u1_project(src_cfg) and name:

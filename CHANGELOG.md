@@ -1,7 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-05)
 
+- A Snapmaker U1 file names its filaments as Snapmaker Orca 2.4.2 does. 2.4.2 gave every U1 filament preset its
+  nozzle: 2.4.1's `Generic ABS` is `Generic ABS @U1 0.4 nozzle`, and eleven more the U1 engine uses were renamed
+  the same way. U1 files named the old ones, which 2.4.2 no longer has, and `scripts/u1_filaments.py` couldn't
+  read them. The bundled values are 2.4.2's now. Two moved: Snapmaker PETG HF purges 15 mm³ onto the tower
+  where it purged 50, and Generic PVA has a filament id. A U1 file an older SlicerBridge wrote, put back in, is
+  read by its old names and written with the new ones.
+- The Claude plugin starts its server the way Anthropic's directory now asks: `uv run --project
+  ${CLAUDE_PLUGIN_ROOT} --frozen --isolated --no-dev --no-build --no-config --no-python-downloads
+  ${CLAUDE_PLUGIN_ROOT}/server.py`, where it ran `uvx slicerbridge==<version> mcp`. The plugin's `uv.lock` is
+  now what the launch installs: exact versions, PyPI hashes, wheels only. `plugin/server.py` starts the packaged
+  server and does nothing else. The plugin needs Python 3.12 or newer already installed, since this launch won't
+  download one. `scripts/release.py plugin` no longer edits `.mcp.json`, which names no version.
+- On Windows, OrcaSlicer reads as the release it is. Its `orca-slicer.exe` is a launcher whose version resource
+  says 2.0.0 in the 2.4.2 release, so `doctor` showed OrcaSlicer 2.4.2 as `found 2.0.0` with the older-than-tested
+  warning, and its templates were stamped 2.0.0. The version now comes from `OrcaSlicer.dll` beside it, whose
+  curl user agent names the release (`OrcaSlicer/2.4.2`), and from the .exe only when the DLL doesn't say. The
+  OrcaSlicer-family templates rebuild once on Windows. Bambu Studio, PrusaSlicer and Snapmaker Orca read as before.
 - The Snapmaker U1's prime tower is placed at the size Snapmaker Orca prints it. Snapmaker Orca builds the U1's
   tower about square from the purge it holds, whatever `prime_tower_width` says, and the U1 engine had placed it
   as 30 x 40 mm: SoftMaw's (4 colors, 204 mm of model across the 270 mm bed) printed 47 x 56 mm inside its brim
@@ -27,6 +44,11 @@
   worked out as the Prusa files' already is. The whole project gets `no_brim` when that's every object, else the
   object alone; one Bambu Studio does brim keeps `auto_brim`, which the target works out the same way. Only for
   a Bambu printer's project: another slicer's automatic brim is its own.
+- A Prusa file's automatic brim is worked out per object. Bambu Studio sizes its automatic brim for each object
+  and leaves `brim_width` unused. PrusaSlicer has no automatic brim, and since 0.4.0 the unused width was carried
+  as a fixed brim on every object: 5 mm on Shamus Wakewatcher where OrcaSlicer prints about 6.6 mm, and 5 mm on
+  a squat model that gets none. A project-wide automatic brim now reaches every object that sets no brim type of
+  its own, and the unused width isn't carried. A brim of a set width is still carried at that width.
 - `slicerbridge despeckle` (and the MCP server's `despeckle_paint`) cleans a painted model's paint. Every
   same-color island under 1 mm² (`--min-area`) takes the color of the neighbor it shares the longest edge with,
   and the result goes to a new file, `<model> - despeckled.3mf`. A model painted from a textured OBJ carries

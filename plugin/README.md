@@ -16,6 +16,7 @@ skill cleans a painted model's paint specks, the cause of one-layer lines of str
 
 - macOS or Windows (Linux isn't tested yet)
 - [uv](https://github.com/astral-sh/uv#installation), which runs the server
+- Python 3.12 or newer, already installed. uv won't download one for the plugin.
 - The slicers for the printers you want: OrcaSlicer 2.4.2 (Creality, Elegoo, Anycubic, Flashforge, QIDI,
   WonderMaker),
   Bambu Studio (Bambu Lab), PrusaSlicer (Prusa). The Snapmaker U1 needs none to convert; Snapmaker Orca
@@ -27,10 +28,10 @@ plugin's settings: `/plugin`, select SlicerBridge, **Configure**. Leave a settin
 
 ## What it runs, reads and sends
 
-- It starts its MCP server with `uvx slicerbridge==<version> mcp`, the version in the plugin's manifest, which
-  downloads that exact version of the [slicerbridge](https://pypi.org/project/slicerbridge/) package from PyPI
-  the first time. The plugin's `uv.lock` pins it and everything it needs to exact versions with their hashes;
-  Claude Code versions that launch plugins from their lock install exactly that set.
+- It starts its MCP server with `uv run`, from the plugin's own `server.py` and `uv.lock`. The lock pins the
+  [slicerbridge](https://pypi.org/project/slicerbridge/) package and everything it needs to exact versions
+  with their hashes. uv downloads exactly that set from PyPI the first time, as prebuilt wheels, and builds
+  nothing on your computer. `server.py` only starts the packaged server.
 - It runs the command lines of the slicers installed on your computer, to build each printer's settings and
   to slice files when you ask it to.
 - It reads the 3MF files you name and writes the files it makes into the folder you name, or into `out/`

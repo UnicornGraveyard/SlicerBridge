@@ -62,8 +62,10 @@ jobs:
       - run: pip install uv
       - name: The plugin's lock matches its pyproject
         run: uv lock --check --project plugin
-      - name: The plugin's locked packages install and run, MCP server included
-        run: |
-          uv run --frozen --project plugin slicerbridge printers -p u1
-          uv run --frozen --project plugin python -c "import slicerbridge.mcp_server"
+      - name: The plugin's locked packages install and run
+        run: uv run --frozen --project plugin slicerbridge printers -p u1
+      - name: The plugin's launch command starts the server from the lock
+        # plugin/.mcp.json's command, with the plugin folder for ${CLAUDE_PLUGIN_ROOT}. The probe speaks MCP
+        # to it and wants the server's name back.
+        run: python scripts/plugin_probe.py
 
