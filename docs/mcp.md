@@ -10,7 +10,8 @@ given ([privacy](privacy.md)).
 ## Claude Code and Cowork: the plugin
 
 The SlicerBridge plugin adds the server and a skill that teaches Claude the workflow (inspect, convert, check,
-never resize, never merge colors). It needs [uv](https://docs.astral.sh/uv/), which runs the server.
+never resize, never merge colors). It needs [uv](https://docs.astral.sh/uv/), which runs the server, and
+Python 3.12 or newer.
 
 ```text
 /plugin marketplace add UnicornGraveyard/SlicerBridge
@@ -20,10 +21,17 @@ never resize, never merge colors). It needs [uv](https://docs.astral.sh/uv/), wh
 SlicerBridge looks for each slicer in `/Applications`. If one is elsewhere, set its location in the plugin's
 settings: `/plugin`, select SlicerBridge, **Configure**. An empty setting means `/Applications`.
 
-The plugin runs `uvx slicerbridge==<its version> mcp`: an exact version, so an update to the plugin is an update
-to the server too. Beside it, `plugin/uv.lock` pins that version and every package it needs to exact versions
-with their PyPI hashes, for Python 3.12 and newer. Anthropic's directory checks it, and Claude Code versions
-that launch plugins from their lock install exactly that set; older ones run plain `uvx`.
+The plugin is a small uv project. Its `uv.lock` pins SlicerBridge and every package it needs to exact versions
+with their PyPI hashes, and its `server.py` starts the server. Claude runs:
+
+```text
+uv run --project ${CLAUDE_PLUGIN_ROOT} --frozen --isolated --no-dev --no-build --no-config --no-python-downloads ${CLAUDE_PLUGIN_ROOT}/server.py
+```
+
+uv installs exactly the locked set, as wheels, and reads no other configuration. An update to the plugin is an
+update to the server too. uv won't download a Python for it: install Python 3.12 or newer first
+([python.org](https://www.python.org/downloads/), or `brew install python` on a Mac). This is the launch
+Anthropic's directory asks for.
 
 ## Claude Desktop chats and other MCP clients
 
