@@ -21,20 +21,39 @@ def test_the_changelog_has_this_version():
 
 
 def test_the_plugin_names_one_version():
-    """Its manifest, pins and lock agree. It may trail the package: it moves once a release is on PyPI."""
+    """Its manifest, pin and lock agree. It may trail the package: it moves once a release is on PyPI."""
     assert release.plugin_problems() == []
 
 
-def test_the_plugin_launches_a_pinned_uvx_package():
-    """The directory reads a lock only for `uvx <package>==<version>`; it can't follow `uv run`."""
+def test_the_plugin_launches_its_server_from_the_lock():
+    """The directory's form, word for word: uv runs the plugin's own server.py against the committed lock.
+
+    It refuses a launcher that names a package (`uvx slicerbridge==<version>`), however exactly it's pinned.
+    """
     server = json.loads((ROOT / "plugin" / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["slicerbridge"]
-    version = release.plugin_versions()["plugin/uv.lock"]
-    assert server["command"] == "uvx"
-    assert server["args"] == [f"slicerbridge=={version}", "mcp"]
+    assert server["command"] == "uv"
+    assert server["args"] == ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--isolated", "--no-dev",
+                              "--no-build", "--no-config", "--no-python-downloads", "${CLAUDE_PLUGIN_ROOT}/server.py"]
+    assert "slicerbridge==" not in json.dumps(server)  # the lock is the only pin the launch reads
+
+
+def test_the_plugins_server_file_only_starts_the_packaged_server():
+    """server.py is what the directory reads and uv runs: an import and a call, nothing to install or fetch."""
+    source = (ROOT / "plugin" / "server.py").read_text(encoding="utf-8")
+    code = [line for line in source.splitlines() if line.strip() and not line.lstrip().startswith(("#", '"""'))]
+    assert code == ["from slicerbridge.mcp_server import main", "main()"]
+
+
+def test_the_lock_needs_no_builds():
+    """The launch passes --no-build: every locked package must ship a wheel."""
+    lock = (ROOT / "plugin" / "uv.lock").read_text(encoding="utf-8")
+    for block in lock.split("[[package]]")[1:]:
+        if "source = { virtual" not in block:
+            assert "wheels = [" in block, re.search(r'name = "([^"]+)"', block).group(1)
 
 
 def test_the_lock_is_pypi_only_hashed_and_small_enough():
-    """Exact versions, PyPI sources and hashes earn the directory's Verified badge; past 256 KiB it isn't read."""
+    """The directory wants exact versions, PyPI sources and hashes; past 256 KiB it doesn't read the lock."""
     lock = (ROOT / "plugin" / "uv.lock").read_text(encoding="utf-8")
     packages = [b for b in lock.split("[[package]]")[1:] if 'name = "slicerbridge-claude-plugin"' not in b]
     assert packages

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Claude plugin starts its server the way Anthropic's directory now asks: `uv run --project
+  ${CLAUDE_PLUGIN_ROOT} --frozen --isolated --no-dev --no-build --no-config --no-python-downloads
+  ${CLAUDE_PLUGIN_ROOT}/server.py`, where it ran `uvx slicerbridge==<version> mcp`. The plugin's `uv.lock` is
+  now what the launch installs: exact versions, PyPI hashes, wheels only. `plugin/server.py` starts the packaged
+  server and does nothing else. The plugin needs Python 3.12 or newer already installed, since this launch won't
+  download one. `scripts/release.py plugin` no longer edits `.mcp.json`, which names no version.
 - The Snapmaker U1's prime tower is placed at the size Snapmaker Orca prints it. Snapmaker Orca builds the U1's
   tower about square from the purge it holds, whatever `prime_tower_width` says, and the U1 engine had placed it
   as 30 x 40 mm: SoftMaw's (4 colors, 204 mm of model across the 270 mm bed) printed 47 x 56 mm inside its brim
