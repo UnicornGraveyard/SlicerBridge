@@ -1,6 +1,6 @@
 {
   "source": "Snapmaker Orca's U1 filament presets, each through its inherits chain (scripts/u1_filaments.py)",
-  "snapmaker_orca": "2.4.1",
+  "snapmaker_orca": "2.4.2",
   "keys": [
     "activate_air_filtration",
     "activate_chamber_temp_control",
@@ -101,7 +101,7 @@
     "textured_plate_temp_initial_layer"
   ],
   "presets": {
-    "Generic ABS": {
+    "Generic ABS @U1 0.4 nozzle": {
       "filament_type": "ABS",
       "values": {
         "activate_air_filtration": "0",
@@ -305,7 +305,7 @@
         "filament_ids": ""
       }
     },
-    "Generic BVOH": {
+    "Generic BVOH @U1 0.4 nozzle": {
       "filament_type": "BVOH",
       "values": {
         "enable_pressure_advance": "0",
@@ -407,7 +407,7 @@
         "filament_ids": ""
       }
     },
-    "Generic PA": {
+    "Generic PA @U1 0.4 nozzle": {
       "filament_type": "PA",
       "values": {
         "fan_cooling_layer_time": "65",
@@ -509,7 +509,7 @@
         "filament_ids": "GFN99"
       }
     },
-    "Generic PA-CF": {
+    "Generic PA-CF @U1 0.4 nozzle": {
       "filament_type": "PA-CF",
       "values": {
         "activate_chamber_temp_control": "0",
@@ -611,7 +611,7 @@
         "filament_ids": "GFN98"
       }
     },
-    "Generic PC": {
+    "Generic PC @U1 0.4 nozzle": {
       "filament_type": "PC",
       "values": {
         "activate_air_filtration": "0",
@@ -713,7 +713,7 @@
         "filament_ids": ""
       }
     },
-    "Generic PCTG": {
+    "Generic PCTG @U1 0.4 nozzle": {
       "filament_type": "PCTG",
       "values": {
         "activate_air_filtration": "0",
@@ -815,7 +815,7 @@
         "filament_ids": ""
       }
     },
-    "Generic PETG": {
+    "Generic PETG @U1 0.4 nozzle": {
       "filament_type": "PETG",
       "values": {
         "activate_air_filtration": "0",
@@ -917,7 +917,7 @@
         "filament_ids": ""
       }
     },
-    "Generic PETG-CF": {
+    "Generic PETG-CF @U1 0.4 nozzle": {
       "filament_type": "PETG-CF",
       "values": {
         "activate_air_filtration": "0",
@@ -1019,7 +1019,7 @@
         "filament_ids": ""
       }
     },
-    "Generic PLA-CF": {
+    "Generic PLA-CF @U1 0.4 nozzle": {
       "filament_type": "PLA-CF",
       "values": {
         "activate_air_filtration": "0",
@@ -1121,7 +1121,7 @@
         "filament_ids": ""
       }
     },
-    "Generic PVA": {
+    "Generic PVA @U1 0.4 nozzle": {
       "filament_type": "PVA",
       "values": {
         "activate_air_filtration": "0",
@@ -1220,10 +1220,10 @@
         "nozzle_temperature_range_high": "240",
         "pellet_flow_coefficient": "0.4157",
         "slow_down_layer_time": "7",
-        "filament_ids": ""
+        "filament_ids": "GFSS99"
       }
     },
-    "Generic TPU": {
+    "Generic TPU @U1 0.4 nozzle": {
       "filament_type": "TPU",
       "values": {
         "activate_air_filtration": "0",
@@ -1325,7 +1325,7 @@
         "filament_ids": "GFU99"
       }
     },
-    "Snapmaker PETG HF": {
+    "Snapmaker PETG HF @U1 0.4 nozzle": {
       "filament_type": "PETG",
       "values": {
         "activate_air_filtration": "0",
@@ -1395,7 +1395,7 @@
         "enable_pressure_advance": "0",
         "filament_end_gcode": "",
         "filament_max_volumetric_speed": "20",
-        "filament_minimal_purge_on_wipe_tower": "50",
+        "filament_minimal_purge_on_wipe_tower": "15",
         "filament_multitool_ramming": "1",
         "filament_multitool_ramming_flow": "20",
         "filament_multitool_ramming_volume": "5",
