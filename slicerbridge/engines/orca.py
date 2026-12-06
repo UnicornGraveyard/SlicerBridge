@@ -85,6 +85,10 @@ SLICER_WORKAROUNDS = {"staggered_inner_seams": "0"}
 ORCA_NAMES = {("ironing_pattern", "zig-zag"): "rectilinear", ("support_ironing_pattern", "zig-zag"): "rectilinear"}
 # Settings the slicer recomputes for its own machine on load: what it reads back is written.
 SLICER_OWNED = {"flush_volumes_matrix", "flush_volumes_vector", "flush_multiplier"}
+# Settings compose() writes that not every slicer keeps: Bambu Studio and OrcaSlicer 2.4.2 save
+# extruder_nozzle_stats_new beside extruder_nozzle_stats, OrcaSlicer 2.5.3 only the latter. One
+# the slicer doesn't read back is left out of its file.
+SLICER_OPTIONAL = {"extruder_nozzle_stats_new"}
 # The filament every part's walls and infill print in, set project-wide. Bambu Studio 2.9's
 # default is 0, each part its own filament, and any other number puts every part's walls or
 # infill in that filament. Snapmaker Orca's default is 1, and there each part's own filament
@@ -829,7 +833,11 @@ def compose(key: str, meta: dict, tsettings: dict, src_cfg: dict, ordered: list[
     for k in ("inherits_group", "different_settings_to_system"):
         if isinstance(base.get(k), list) and len(base[k]) == 3:
             s[k] = [base[k][0], *(tsettings[t][k][1] for t in types), base[k][2]]
-    s["flush_volumes_matrix"] = flush_matrix(src_cfg, used, base)
+    # One block per toolhead where the slicer keeps its multiplier per toolhead: OrcaSlicer 2.5.3's
+    # template for a 4-toolhead printer has four multipliers and a matrix of four blocks, and it
+    # won't slice a project with one ("Flush volumes matrix do not match to the correct size").
+    # 2.4.2's has one multiplier, and builds the blocks itself as it opens the file.
+    s["flush_volumes_matrix"] = flush_matrix(src_cfg, used, base) * len(base.get("flush_multiplier") or [""])
     vector = base.get("flush_volumes_vector") or ["140"]
     s["flush_volumes_vector"] = [vector[0]] * (2 * len(types))
     s["curr_bed_type"] = templates_build.bed_type_for(key, base, src_cfg)
@@ -853,7 +861,9 @@ def compose(key: str, meta: dict, tsettings: dict, src_cfg: dict, ordered: list[
             s[k] = v
             changed.add(k)
     changed |= absolute_line_widths(s)
-    machine_changed = set()
+    # What the template holds other than the printer's preset does (templates.range_fixed): marked, or
+    # OrcaSlicer 2.5.3 takes the preset's value back.
+    machine_changed = {k for k in meta.get("range_fixed") or () if k in s}
     rects = verify.exclusion_rects(s)
     if rects != verify.exclusion_rects(s, quads=True):
         pts = [tuple(float(c) for c in p.split("x")) for p in s["printable_area"]]
@@ -965,6 +975,9 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
                     # back 111 mm3 lower, in four blocks), and respaces a text value (the ZR Ultra S's
                     # thumbnails come back "48x48/PNG, 300x300/PNG"). Write what it would.
                     settings[k] = back[k]
+                    continue
+                elif k in SLICER_OPTIONAL and k not in back:
+                    del settings[k]  # written for the slicers that keep it; this one doesn't
                     continue
                 else:
                     raise Refusal(f"{slicer} reads {k} back as {back.get(k)!r}, written {settings.get(k)!r} "

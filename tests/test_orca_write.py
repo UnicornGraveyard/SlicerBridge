@@ -199,3 +199,26 @@ def test_an_automatic_brim_bambu_studio_leaves_out_is_no_brim_in_orcaslicer(tmp_
     got = _settings(f)
     assert got["brim_type"] == "no_brim" and "brim_type" in got["different_settings_to_system"][0].split(";")
     assert "no brim: Bambu Studio's automatic brim" in capsys.readouterr().out
+
+
+def test_a_setting_the_template_holds_off_its_preset_is_marked_as_the_printers_change(tmp_path, slicer, monkeypatch):
+    """templates.range_fixed: unmarked, OrcaSlicer 2.5.3 takes the preset's out-of-range value back (Kobra X)."""
+    load = templates.load
+    monkeypatch.setattr(templates, "load", lambda key, install=True: (
+        {**load(key, install)[0], "range_fixed": ["retraction_distances_when_cut", "not_in_this_printer"]}, load(key, install)[1]))
+    slicer.template(retraction_distances_when_cut=["10"])
+    made, f = _convert(tmp_path, 40.0)
+    assert made == (1, 0)
+    assert _settings(f)["different_settings_to_system"][-1].split(";") == ["retraction_distances_when_cut"]
+
+
+def test_the_flush_matrix_has_a_block_for_each_toolhead_the_template_has_a_multiplier_for(tmp_path, slicer):
+    """OrcaSlicer 2.5.3's 4-toolhead template: four multipliers. 2.4.2's: one, and it builds the blocks itself."""
+    slicer.template(flush_multiplier=["0.3"])
+    made, f = _convert(tmp_path, 40.0)
+    one = _settings(f)["flush_volumes_matrix"]
+    colors = len(_settings(f)["filament_colour"])
+    assert made == (1, 0) and len(one) == colors * colors
+    slicer.template(flush_multiplier=["0.3", "1", "1", "1"])
+    made, f = _convert(tmp_path / "four", 40.0)
+    assert made == (1, 0) and _settings(f)["flush_volumes_matrix"] == one * 4
