@@ -255,9 +255,15 @@ def _stamp(profiles: Path) -> str:
 
 
 def _inside(root: Path, sub_path: str) -> Path:
-    """root/sub_path, refused if a cache names a path that leaves its vendor's folder."""
-    parts = Path(sub_path.replace("\\", "/")).parts
-    if not parts or Path(sub_path).is_absolute() or any(p in ("..", "") or ":" in p for p in parts):
+    """root/sub_path, refused if a cache names a path that leaves its vendor's folder.
+
+    Judged on the text, the same on every system: "/etc/x" isn't absolute to Windows (it has no
+    drive) and joining it to a folder there lands at the drive's root, and "C:\\x" is a file
+    name to anything else. So: no empty, "." or ".." part, which also rules out a leading
+    slash and a UNC "//server"; and no ":" anywhere, which rules out a drive.
+    """
+    parts = sub_path.replace("\\", "/").split("/")
+    if any(part in ("", ".", "..") or ":" in part for part in parts):
         raise Refusal(f"a profile cache names a preset file outside its folder: {sub_path!r}")
     return root.joinpath(*parts)
 

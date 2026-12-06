@@ -156,7 +156,10 @@ def test_a_length_or_index_past_the_end_is_refused_not_followed(tmp_path):
         opc.read(write(tmp_path, cache(machine=[off_table])))
 
 
-@pytest.mark.parametrize("sub_path", ["../../evil.json", "/etc/evil.json", "machine/../../evil.json", "C:\\evil.json", ""])
+@pytest.mark.parametrize("sub_path", [
+    "../../evil.json", "/etc/evil.json", "machine/../../evil.json", "C:\\evil.json", "", "\\etc\\evil.json",
+    "machine\\..\\..\\evil.json", "//server/share/evil.json", "\\\\server\\share\\evil.json", "c:evil.json",
+    "machine//evil.json", "./evil.json"])
 def test_a_preset_path_that_leaves_its_folder_is_refused_and_nothing_is_written(tmp_path, sub_path):
     write(tmp_path / "profiles", cache(machine=[preset("p", sub_path)]))
     with pytest.raises(Refusal, match="outside its folder"):
