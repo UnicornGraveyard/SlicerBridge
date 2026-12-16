@@ -27,6 +27,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+mobile = ["starlette>=0.47,<2", "uvicorn>=0.30,<1"]
 mcp = []  # kept so `pip install slicerbridge[mcp]` still works
 dev = ["pytest>=8", "ruff==0.17.6"]  # exact: a new ruff changes what lint checks; Dependabot proposes bumps
 
@@ -45,6 +46,7 @@ version = { attr = "slicerbridge.__version__" }
 include = ["slicerbridge*"]
 
 [tool.setuptools.package-data]
+"slicerbridge.mobile" = ["index.html", "mobile.js"]
 slicerbridge = ["data/u1/*", "_vendor/panda2prusa/LICENSE", "_vendor/panda2prusa/VENDORED.md"]
 
 [tool.ruff]

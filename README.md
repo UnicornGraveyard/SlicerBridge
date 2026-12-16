@@ -37,6 +37,13 @@ OrcaSlicer-family and U1 printers can go back in, for yet another printer. Every
   changes and a prime tower clear of the model, and reporting the print time, the grams and the prime tower's
   share of the filament. A file that fails a check is never written.
 
+### Experimental mobile queue
+
+[Prepare a single PLA plate for an H2D from a phone or agent](docs/mobile.md).
+This opt-in service needs a private server and a local Bambu Studio worker. Approval releases a
+verified package for manual printing. Direct H2D submission remains unverified. The normal CLI,
+plugin and local MCP server keep their existing offline behavior.
+
 ## What goes in
 
 A multicolor `.3mf` **project**, painted or with colors per part or object, saved by any of these. They all

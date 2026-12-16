@@ -2,6 +2,9 @@
 *.3mf
 !slicerbridge/data/u1/*.3mf
 out/
+*.sqlite3
+*.sqlite3-*
+*.gcode.3mf.partial
 _previous/
 
 .venv/
