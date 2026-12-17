@@ -227,3 +227,31 @@ def test_retarget_drops_old_slices_and_their_references(project, tmp_path, slice
     assert main(["verify", str(f), "--source", str(project)]) == 0
     _rezip(f, {"Metadata/plate_2.gcode": b"stale"})
     assert main(["verify", str(f)]) == 1
+
+
+@pytest.mark.parametrize("key", ["u1", KEY])
+@pytest.mark.parametrize("subdivide", [False, True])
+def test_swapped_paint_fails_even_when_totals_match(tmp_path, slicer, key, subdivide, capsys):
+    from builders import _rezip
+    from slicerbridge.cli import main
+    src = bambu_project(tmp_path / "Cube.3mf", plates=1)
+    mesh = "3D/Objects/object_1.model"
+    if subdivide:
+        with zipfile.ZipFile(src) as z:
+            data = z.read(mesh).replace(b'paint_color="0C"', b'paint_color="2C0C1"', 1)
+        _rezip(src, {mesh: data})
+    assert main(["convert", str(src), "-o", str(tmp_path / "out"), "-p", key]) == 0
+    f = next((tmp_path / "out" / "Cube").glob("*.3mf"))
+    assert main(["verify", str(f), "--source", str(src)]) == 0
+    with zipfile.ZipFile(f) as z:
+        data = z.read(mesh)
+    if subdivide:
+        changed = data.replace(b'"0C81"', b'"80C1"')
+    else:
+        changed = data.replace(b'"0C"', b'"tmp"').replace(b'paint_color="8"', b'paint_color="0C"')
+        changed = changed.replace(b'"tmp"', b'"8"')
+    assert changed != data
+    _rezip(f, {mesh: changed})
+    capsys.readouterr()
+    assert main(["verify", str(f), "--source", str(src)]) == 1
+    assert "object 1" in capsys.readouterr().out

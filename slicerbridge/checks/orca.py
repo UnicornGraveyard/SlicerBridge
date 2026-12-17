@@ -772,6 +772,8 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
                 if want_hist.get(s, 0) != hist.get(s, 0)}
         problems.append(f"paint leaves per filament don't match the source after mapping "
                         f"(filament: want, got) {dict(sorted(diff.items()))} -- colors on the wrong filaments")
+    elif painted and (why := u1.paint_problem(src, f, mapping)):
+        problems.append(why)
     return info, problems, warnings
 
 
