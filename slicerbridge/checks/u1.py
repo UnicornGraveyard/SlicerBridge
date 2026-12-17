@@ -52,7 +52,7 @@ And on its own, whatever the source:
      or leave the bed), the same on the file's own ribs is required; where that
      can't fit either, only the slower tower, with a ⚠.
 
-Standard library only: the paint decoder here is written from the format, not
+The paint decoder here is written from the format, not
 borrowed from Panda2Prusa, so the conversion engine isn't checking itself.
 """
 from __future__ import annotations
@@ -64,6 +64,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+
+from .. import slice_data
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "u1"  # bl2u1's U1 templates (GPLv3)
 APPLICATION = re.compile(r'<metadata name="Application">([^<]*)</metadata>')
@@ -463,6 +465,7 @@ def audit(f: Path, src: Path | None) -> tuple[list[str], list[str]]:
         ms = model_settings(z)
         si = ET.fromstring(z.read("Metadata/slice_info.config").decode())
         si_fils = si.findall(".//filament")
+        leftovers = slice_data.leftovers(z)
     painted = sum(codes.values())
 
     problems: list[str] = []
@@ -472,6 +475,9 @@ def audit(f: Path, src: Path | None) -> tuple[list[str], list[str]]:
         f"slice_info: {len(si_fils)} filament entries",
         f"paint_color attrs: {painted:,}",
     ]
+
+    if leftovers:
+        problems.append(f"previous slice data still inside: {leftovers}")
 
     # 1. the white-blob bug
     real = [c for c in pal if c not in WHITE]

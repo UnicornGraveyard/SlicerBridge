@@ -49,7 +49,7 @@ from typing import Optional
 from .._vendor.panda2prusa.paint import transform_states
 
 from .. import brim as model_brim
-from .. import tall
+from .. import slice_data, tall
 from .. import templates as templates_build
 from ..carry import carry_print_settings, skipped_note
 from ..checks import orca as orca_check, u1 as u1check
@@ -491,16 +491,12 @@ def write(src: Path, slug: str, profiles: list[dict], out: Path, prefix: str = "
             versions = [ET.SubElement(header, "header_item", {"key": "X-BBL-Client-Version"})]
         for h in versions:
             h.set("value", client_version)
-        parent = root.find(".//plate")
-        if parent is None:
-            # Unsliced project: slice_info is a bare <config> stub with no <plate>.
-            # Build one so the U1 gets a real filament table instead of bl2u1's
-            # 4 dummy white entries.
-            parent = ET.SubElement(root, "plate")
-            ET.SubElement(parent, "metadata", {"key": "index", "value": "1"})
-
-        for node in list(parent.findall("filament")):  # clear, then rebuild in extruder order
-            parent.remove(node)
+        # Old plate records describe the source printer's G-code and estimates.
+        # Rebuild just the unsliced filament table, as for a new project.
+        for plate in root.findall("plate"):
+            root.remove(plate)
+        parent = ET.SubElement(root, "plate")
+        ET.SubElement(parent, "metadata", {"key": "index", "value": "1"})
 
         n = 1
         for f, (ftype, _preset, _values, _note) in zip(ordered, extruders):
@@ -569,14 +565,14 @@ def write(src: Path, slug: str, profiles: list[dict], out: Path, prefix: str = "
         # ---- copy the archive through, swapping configs, re-encoding paint ----
         for item in zin.infolist():
             safe = posixpath.normpath(item.filename).lstrip("/")
-            if safe.startswith(".."):
-                continue  # zip-slip guard
+            if safe.startswith("..") or slice_data.is_slice(item.filename):
+                continue
             if item.filename == "Metadata/project_settings.config":
                 zout.writestr(item, settings)
             elif item.filename == "Metadata/slice_info.config":
                 zout.writestr(item, slice_info)
             elif item.filename == "Metadata/model_settings.config":
-                zout.writestr(item, model_settings)
+                zout.writestr(item, slice_data.clean(item.filename, model_settings))
             elif item.filename == ROOT_MODEL:
                 zout.writestr(item, PAINT.sub(recode, root_model) if not identity else root_model)
             elif item.filename == "Metadata/layer_config_ranges.xml" and not identity:
@@ -587,7 +583,7 @@ def write(src: Path, slug: str, profiles: list[dict], out: Path, prefix: str = "
             elif item.filename.lower().endswith(".model") and not identity:
                 zout.writestr(item, PAINT.sub(recode, zin.read(item.filename)))
             else:
-                zout.writestr(item, zin.read(item.filename))
+                zout.writestr(item, slice_data.clean(item.filename, zin.read(item.filename)))
 
     # Check 12 tries the tower at the spot it got; where a heavier step clears there than
     # placement's estimate allowed, the file gets that step instead, at the same spot.

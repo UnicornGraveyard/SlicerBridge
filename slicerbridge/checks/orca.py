@@ -67,7 +67,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import templates as templates_build
+from .. import slice_data, templates as templates_build
 from ..printers import (BAMBU_TYPES, CRASHES, PRINTERS, SLICERS, TEMPLATES, U1_LABEL, Slicer, refused_settings,
                         run_slicer)
 from . import u1
@@ -108,7 +108,7 @@ ACE_BLOCK = "{ if magic_mask_with_box == -1392 }"
 ACE_GUARD = ("{ if size(filament_type) > 0 && size(filament_type) == size(ace_t_box_vector) "
              "&& size(filament_type) == size(ace_t_slot_vector) }")
 WHITE = {"#FFFFFF", "#FFFFFFFF"}
-BAMBU_LEFTOVERS = re.compile(r"^Metadata/(plate_\d+\.json|filament_sequence\.json|plate_\d+\.gcode(\.md5)?)$")
+
 # Settings OrcaSlicer keeps one value per plate, or adds on its own when it saves.
 PER_PLATE = {"wipe_tower_x", "wipe_tower_y"}
 
@@ -618,7 +618,7 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
     printer = PRINTERS[key]
     meta, tpl, tpl_stamp = template(key)
     with zipfile.ZipFile(f) as z:
-        names = z.namelist()
+        leftovers = slice_data.leftovers(z)
         cfg = json.loads(z.read("Metadata/project_settings.config").decode())
         codes = u1.paint_codes(z)
         ms = u1.model_settings(z)
@@ -686,7 +686,6 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
     want_bed = templates_build.bed_type_for(key, tpl, src_cfg)
     if cfg.get("curr_bed_type") != want_bed:
         problems.append(f"bed type {cfg.get('curr_bed_type')!r}, want {want_bed!r} for this printer")
-    leftovers = [n for n in names if BAMBU_LEFTOVERS.match(n)]
     if leftovers:
         problems.append(f"Bambu's slice leftovers still inside: {leftovers}")
     # 12b. read the same in the brands' own slicers (brandcheck.py)

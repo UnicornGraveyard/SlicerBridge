@@ -49,7 +49,7 @@ from .._vendor.panda2prusa.paint import transform_states
 from .._vendor.panda2prusa.transform import Transform
 
 from .. import brim as model_brim
-from .. import tall
+from .. import slice_data, tall
 from .. import templates as templates_build
 from ..carry import carry_print_settings, marked_changed, skipped_note
 from ..checks import orca as verify
@@ -65,9 +65,6 @@ PAINT = re.compile(rb'( paint_color=")([0-9A-Fa-f]+)(")')
 FILAMENT_META = re.compile(r'(key="(?:extruder|[a-z_]+_filament)" value=")(\d+)(")')
 LAYER_RANGE_EXTRUDER = re.compile(r'(<option opt_key="extruder">)(\d+)(</option>)')
 ITEM = re.compile(r'<item\b[^>]*>')
-# What Bambu Studio left of its own slice: plate info in Bambu's bed coordinates,
-# its filament order by Bambu slot number, G-code for a Bambu printer.
-BAMBU_LEFTOVERS = verify.BAMBU_LEFTOVERS
 
 # Bambu Studio and its forks lay plates out in a grid, each plate one bed plus a
 # fifth of a bed apart (PartPlate's LOGICAL_PART_PLATE_GAP).
@@ -1103,14 +1100,14 @@ def write(m: Model, key: str, slice_it: bool, out: Path, prefix: str = "", suffi
                                 lambda x: x.group(1) + application.group(1) + x.group(2), root_model).encode()
             for item in zin.infolist():
                 safe = posixpath.normpath(item.filename).lstrip("/")
-                if safe.startswith("..") or BAMBU_LEFTOVERS.match(item.filename):
+                if safe.startswith("..") or slice_data.is_slice(item.filename):
                     continue  # zip-slip guard; Bambu's slice leftovers
                 if item.filename == "Metadata/project_settings.config":
                     zout.writestr(item, json.dumps(settings, indent=4, ensure_ascii=False).encode())
                 elif item.filename == "Metadata/slice_info.config":
                     zout.writestr(item, slice_info)  # OrcaSlicer's unsliced stub
                 elif item.filename == "Metadata/model_settings.config":
-                    zout.writestr(item, model_settings)
+                    zout.writestr(item, slice_data.clean(item.filename, model_settings))
                 elif item.filename == ROOT_MODEL:
                     zout.writestr(item, root_model if identity else PAINT.sub(recode, root_model))
                 elif item.filename == "Metadata/layer_config_ranges.xml" and not identity:
@@ -1120,7 +1117,7 @@ def write(m: Model, key: str, slice_it: bool, out: Path, prefix: str = "", suffi
                 elif item.filename.lower().endswith(".model") and not identity:
                     zout.writestr(item, PAINT.sub(recode, zin.read(item.filename)))
                 else:
-                    zout.writestr(item, zin.read(item.filename))
+                    zout.writestr(item, slice_data.clean(item.filename, zin.read(item.filename)))
 
         # The checks, before anything lands in out/.
         info, problems, warnings = verify.audit(tmp, m.src, key)

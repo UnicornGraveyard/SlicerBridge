@@ -199,3 +199,31 @@ def test_an_automatic_brim_bambu_studio_leaves_out_is_no_brim_in_orcaslicer(tmp_
     got = _settings(f)
     assert got["brim_type"] == "no_brim" and "brim_type" in got["different_settings_to_system"][0].split(";")
     assert "no brim: Bambu Studio's automatic brim" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("key", ["u1", KEY])
+def test_retarget_drops_old_slices_and_their_references(project, tmp_path, slicer, key):
+    from builders import _rezip
+    from slicerbridge.cli import main
+    stale = ["Metadata/plate_1.gcode", "Metadata/plate_2.gcode.md5", "Metadata/plate_2.json",
+             "Metadata/filament_sequence.json"]
+    ms = "Metadata/model_settings.config"
+    with zipfile.ZipFile(project) as z:
+        model = z.read(ms).replace(b"<plate>", b'<plate><metadata key="gcode_file" value="Metadata/plate_1.gcode"/>')
+        rels = z.read("_rels/.rels").replace(b"</Relationships>",
+            b'<Relationship Id="slice" Target="/Metadata/plate_1.gcode" Type="slice"/></Relationships>')
+    _rezip(project, {**dict.fromkeys(stale, b"old"), ms: model, "_rels/.rels": rels,
+                     "Metadata/notes.txt": b"keep", "Metadata/slice_info.config":
+                     b'<config><plate><metadata key="prediction" value="1234"/></plate><plate/></config>'})
+    before = project.read_bytes()
+    assert main(["convert", str(project), "-p", key, "-o", str(tmp_path / "out")]) == 0
+    f = next((tmp_path / "out" / "cube").glob("*.3mf"))
+    with zipfile.ZipFile(f) as z:
+        assert not set(stale).intersection(z.namelist())
+        assert b"plate_1.gcode" not in z.read(ms) + z.read("_rels/.rels")
+        assert b"1234" not in z.read("Metadata/slice_info.config")
+        assert z.read("Metadata/notes.txt") == b"keep"
+    assert before == project.read_bytes()
+    assert main(["verify", str(f), "--source", str(project)]) == 0
+    _rezip(f, {"Metadata/plate_2.gcode": b"stale"})
+    assert main(["verify", str(f)]) == 1
