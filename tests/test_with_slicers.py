@@ -63,6 +63,22 @@ def test_a_tpu_part_converts_and_slices_on_the_u1(tmp_path):
     assert u1.convert(_tpu_band(tmp_path), "Band", ["u1"], tmp_path / "out", slice_it=True) == (1, 0)
 
 
+def test_exact_two_plate_u1_verification(tmp_path, capsys):
+    import json
+    from builders import bambu_project
+    from slicerbridge.cli import main
+    need("snapmaker")
+    source = bambu_project(tmp_path / "Mask.3mf", paint={0: 3, 1: 3}, painted_plates={0})
+    out = tmp_path / "out"
+    original = source.read_bytes()
+    assert main(["convert", str(source), "-p", "u1", "-o", str(out)]) == 0
+    capsys.readouterr()
+    code = main(["verify", str(out), "--source", str(source), "--require-exact", "--json"])
+    result = json.loads(capsys.readouterr().out)
+    assert code == 0 and result["original_slices"] == result["passed"] == 1, result
+    assert source.read_bytes() == original
+
+
 def test_the_u1s_bundled_filament_values_are_snapmaker_orcas_own():
     """data/u1/filaments.json, as Snapmaker Orca's profiles flatten here: if not, run scripts/u1_filaments.py."""
     need("snapmaker")

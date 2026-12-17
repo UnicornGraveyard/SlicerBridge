@@ -342,3 +342,74 @@ def test_exact_outcomes_and_mixed_batches(tmp_path, snapmaker, monkeypatch, caps
     assert main(args) == 1
     result = json.loads(capsys.readouterr().out)
     assert len(result["files"]) == 2 and result["passed"] == (mode == "original")
+
+
+@pytest.mark.parametrize("case, expected", [
+    ("original", 0), ("missing_retry", 1), ("changed_palette", 1),
+    ("changed_during_slice", 1), ("wrong_tool", 2), ("crashed", 2)])
+def test_release_verification_cli_and_mcp(tmp_path, snapmaker, capsys, monkeypatch, case, expected):
+    """Check the same bytes through both entry points and require new evidence each time."""
+    import hashlib
+    from builders import _rezip
+    from slicerbridge.cli import main
+    from test_mcp import call
+
+    source = bambu_project(tmp_path / "Mask.3mf", paint={0: 3}, painted_plates={0})
+    original = source.read_bytes()
+    out = tmp_path / "out"
+    snapmaker.one_tool = {2}
+    assert main(["convert", str(source), "-p", "u1", "-o", str(out)]) == 0
+    f = next((out / "Mask").glob("*.3mf"))
+    if case == "changed_palette":
+        with zipfile.ZipFile(f) as z:
+            cfg = json.loads(z.read("Metadata/project_settings.config"))
+        cfg["filament_colour"][0] = "#0000FFFF"
+        _rezip(f, {"Metadata/project_settings.config": json.dumps(cfg)})
+    before = f.read_bytes()
+    attempts = []
+    run = check.run_slicer
+
+    def attempt(cmd, **kwargs):
+        dest = check.Path(cmd[cmd.index("--outputdir") + 1])
+        attempts.append(dest)
+        result = run(cmd, **kwargs)
+        if case == "missing_retry":
+            if len(attempts) % 2:
+                result.returncode = -11
+            else:
+                (dest / "plate_2.gcode").unlink()
+        if case == "changed_during_slice":
+            with zipfile.ZipFile(f, "a") as z:
+                z.comment += b"changed"
+        if case == "wrong_tool":
+            plate = dest / "plate_1.gcode"
+            plate.write_text(plate.read_text().replace("T1", "T2"))
+        return result
+
+    snapmaker.crashes = case == "crashed"
+    monkeypatch.setattr(check, "run_slicer", attempt)
+    capsys.readouterr()
+    assert main(["verify", str(f), "--source", str(source), "--require-exact", "--json"]) == expected
+    cli = json.loads(capsys.readouterr().out)
+    if case == "changed_during_slice":
+        f.write_bytes(before)
+    mcp = json.loads(call("verify_files", {"paths": [str(f)], "source_path": str(source),
+                                           "require_exact": True, "json_output": True}))
+    assert mcp == cli and cli["exit_code"] == expected
+    row = cli["files"][0]
+    assert row["sha256"] == hashlib.sha256(before).hexdigest()
+    assert row["source_sha256"] == hashlib.sha256(original).hexdigest()
+    assert source.read_bytes() == original
+    assert cli["passed"] == (expected == 0)
+    if case == "original":
+        assert row["audit"] == "passed" and row["slice"] == "original"
+    if case == "changed_palette":
+        assert row["audit"] == "failed" and not attempts
+    else:
+        assert len(set(attempts)) == len(attempts) == (4 if case in ("crashed", "missing_retry") else 2)
+    if case == "missing_retry":
+        assert "plate 2" in str(row["problems"]) and "no G-code" in str(row["problems"])
+    if case == "changed_during_slice":
+        assert "changed during verification" in str(row["problems"])
+    else:
+        assert f.read_bytes() == before
