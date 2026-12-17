@@ -464,26 +464,33 @@ def _one_template(slicer: Slicer, p, ftype: str, name: str, index: dict, machine
     """("", (adjusted settings, saved file)) for one filament type's template, or (why not, ())."""
     if ("filament", name) not in index:
         return f"no filament preset '{name}' in {slicer.profiles / p.vendor}", ()
-    cmd = [slicer.binary, "--outputdir", tmp / "out", "--load-settings", f"{machine};{process}",
-           "--load-filaments", _for_cli("filament", name, index, tmp), "--export-3mf", f"{ftype}.3mf", tmp / "cube.stl"]
+    filament = _for_cli("filament", name, index, tmp)
     # Saving a cube takes about a second. Bambu Studio 2.9.1's command line, four at once beside its
     # open app, now and then never finished (2026-11-08); it aborts now and then too. Either gets one
     # more try, and a second is the slicer's, not the type's: a cached "no ASA here" would stay.
     for attempt in (1, 2):
+        # A timed-out export may have already saved a valid-looking cube.
+        folder = Path(tempfile.mkdtemp(dir=tmp / "out"))
+        out = folder / f"{ftype}.3mf"
+        cmd = [slicer.binary, "--outputdir", folder, "--load-settings", f"{machine};{process}",
+               "--load-filaments", filament, "--export-3mf", out.name, tmp / "cube.stl"]
         try:
             run = run_slicer(cmd, timeout=TEMPLATE_LIMIT, cwd=tmp)
         except subprocess.TimeoutExpired:
             if attempt == 2:
+                hint = (" Check Bambu Studio for a macOS window restoration prompt before retrying."
+                        if slicer.name == "Bambu Studio" and slicer.app.suffix == ".app" else "")
                 raise _Stalled(f"{slicer.name}'s command line hung saving the {p.label} with {name}, twice "
-                               f"({TEMPLATE_LIMIT // 60} min each): nothing was kept, run it again") from None
+                               f"({TEMPLATE_LIMIT} s each): nothing was kept.{hint}") from None
             continue
         if run.returncode not in CRASHES:
             break
         if attempt == 2:
             raise _Stalled(f"{slicer.name}'s command line crashed saving the {p.label} with {name}, twice "
                            f"(exit {run.returncode}): nothing was kept, run it again")
-    out = tmp / "out" / f"{ftype}.3mf"
-    if run.returncode != 0 or not out.exists():
+    if run.returncode == 0 and (not out.is_file() or not out.stat().st_size):
+        raise _Stalled(f"{slicer.name} wrote no fresh template for {p.label} with {name}. Retry the export.")
+    if run.returncode != 0:
         tail = " | ".join(line for line in (run.stdout + run.stderr).splitlines()[-4:] if line.strip())
         return f"{slicer.name} couldn't save {p.label} with {name} (exit {run.returncode}): {tail}", ()
     s = _settings_of(out)
