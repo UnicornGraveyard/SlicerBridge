@@ -30,7 +30,7 @@ from pathlib import Path
 from . import __version__
 from .errors import Refusal
 from .printers import (BRAND_SLICERS, PRINTERS, PRUSA_PRINTERS, SETS, SLICERS, cache_dir, not_found, engine_of, file_safe,
-                       info, label_of, name_suffix, printer_of, select, split_name, tools_of, vendor_of)
+                       info, label_of, name_suffix, select, split_name, tools_of, vendor_of)
 
 def _engine(name: str):
     """Import an engine only when it's used: they pull in Panda2Prusa and lxml."""
@@ -73,20 +73,6 @@ def _files(paths: list[str]) -> list[Path]:
         else:
             raise SystemExit(f"!! not a .3mf or a folder: {p}")
     return out
-
-
-def _report(f: Path, info: list[str], problems: list[str], warnings: list[str]) -> bool:
-    print("=" * 78)
-    print(f.name)
-    for line in info + [f"⚠ {w}" for w in warnings]:
-        print(f"  {line}")
-    if problems:
-        print("  RESULT    : ✗ FAIL")
-        for p in problems:
-            print(f"              !! {p}")
-        return False
-    print("  RESULT    : ✓ pass" + (f" ({len(warnings)} warning{'s' * (len(warnings) != 1)})" if warnings else ""))
-    return True
 
 
 def _model(path: str) -> Path:
@@ -178,61 +164,46 @@ def cmd_printers(a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_verify(a: argparse.Namespace) -> int:
-    from .checks import orca as orca_check, u1 as u1_check
+def verification_report(a: argparse.Namespace) -> dict:
+    from .verification import report
     files = _files(a.paths)
-    src = _abs(a.source) if a.source else None
-    explicit = _parse_map(a.map)
-    if not files:
-        print("No .3mf files found.")
-        return 0
-    bad = 0
-    for f in files:
-        key = split_name(f.name)[1]
-        engine = engine_of(key) if key else None
-        if engine == "orca":
-            try:
-                info, problems, warnings = orca_check.audit(f, src, key)
-                if a.slice and not problems:
-                    si, sp, sw = orca_check.slice_check(f, key).text()
-                    info, problems, warnings = info + si, problems + sp, warnings + sw
-            except Exception as e:  # one file's failure doesn't stop the others being checked
-                info, problems, warnings = [], [f"the check itself failed: {type(e).__name__}: {e}"], []
-        elif engine == "u1":
-            try:
-                (info, problems), warnings = u1_check.audit(f, src), []
-                if a.slice and not problems:
-                    si, sp, sw = _engine("u1").slice_check(f).text()
-                    info, problems, warnings = info + si, problems + sp, warnings + sw
-            except Exception as e:  # one file's failure doesn't stop the others being checked
-                info, problems, warnings = [], [f"the check itself failed: {type(e).__name__}: {e}"], []
-        elif engine == "prusa":
-            try:
-                info, problems, warnings = _engine("prusa").audit(f, src, key, a.slice, explicit)
-            except Exception as e:  # one file's failure doesn't stop the others being checked
-                info, problems, warnings = [], [f"the check itself failed: {type(e).__name__}: {e}"], []
+    if hasattr(a, "printers"):
+        return report(files, brands=set(select(a.printers, default="all")), exact=a.require_exact)
+    return report(files, src=_abs(a.source) if a.source else None, explicit=_parse_map(a.map),
+                  slice_it=a.slice, exact=a.require_exact)
+
+
+def cmd_verify(a: argparse.Namespace) -> int:
+    from contextlib import redirect_stdout
+    with redirect_stdout(sys.stderr if a.json else sys.stdout):
+        result = verification_report(a)
+    if a.json:
+        print(json.dumps(result))
+        return result["exit_code"]
+    for row in result["files"]:
+        print("=" * 78)
+        print(Path(row["path"]).name)
+        for line in row["info"] + [f"⚠ {w}" for w in row["warnings"]]:
+            print(f"  {line}")
+        print(f"  audit     : {row['audit']}   slice: {row['slice']}")
+        if row["sha256"]:
+            print(f"  SHA-256   : {row['sha256']}")
+        if row["status"] == "failed":
+            print("  RESULT    : ✗ FAIL")
+            for problem in row["problems"]:
+                print(f"              !! {problem}")
+        elif row["status"] == "incomplete":
+            print("  RESULT    : ⚠ incomplete")
         else:
-            info, problems, warnings = [], ["not named for a printer SlicerBridge knows (see slicerbridge printers)"], []
-        bad += not _report(f, info, problems, warnings)
-    print("=" * 78)
-    print(f"{len(files) - bad}/{len(files)} passed.")
-    return 1 if bad else 0
-
-
-def cmd_brand_check(a: argparse.Namespace) -> int:
-    from . import brandcheck
-    keys = set(select(a.printers, default="all"))
-    files = [f for f in _files(a.paths) if printer_of(f) in keys]
-    bad = checked = 0
-    for f in files:
-        slicer, info, problems, warnings = brandcheck.check(f)
-        if slicer is None:
-            continue  # Bambu Lab: Bambu Studio is its brand slicer, and verify --slice uses it
-        checked += 1
-        bad += not _report(f, [f"slicer    : {slicer}", *info], problems, warnings)
-    print("=" * 78)
-    print(f"{checked - bad}/{checked} passed in their brand's own slicer.")
-    return 1 if bad else 0
+            print("  RESULT    : ✓ pass")
+    if not result["files"]:
+        print("No applicable .3mf files found.")
+    else:
+        print("=" * 78)
+        print(f"{result['passed']}/{len(result['files'])} passed. "
+              f"{result['original_slices']} original slices, {result['incomplete']} incomplete, "
+              f"{result['failed']} failed.")
+    return result["exit_code"]
 
 
 def cmd_despeckle(a: argparse.Namespace) -> int:
@@ -386,7 +357,11 @@ def build_parser() -> argparse.ArgumentParser:
     b = sub.add_parser("brand-check", help="slice each file in its brand's own slicer")
     b.add_argument("paths", nargs="+", help=".3mf files or folders")
     b.add_argument("--printers", "-p", **which)
-    b.set_defaults(run=cmd_brand_check)
+    b.set_defaults(run=cmd_verify)
+    for command in (b, v):
+        command.add_argument("--json", action="store_true", help="machine-readable per-file outcomes")
+        command.add_argument("--require-exact", action="store_true",
+                             help="require a fresh original slice and check input hashes before and after")
 
     s = sub.add_parser("despeckle", help="merge paint islands too small to print into the color around them")
     s.add_argument("model", help="a painted multicolor .3mf (Bambu Studio, OrcaSlicer, a fork of either, or PrusaSlicer)")

@@ -1024,6 +1024,7 @@ class Check:
     detail: str
     value: object = None
     warn: bool = False     # passed, but with something worth a look in the slicer
+    skipped: bool = False
 
 
 class _Sniff:
@@ -1285,7 +1286,7 @@ def verify(out: Path, src: Optional[Source], plate: Optional[Plate], mapping: di
     if ps and slice_it:
         if placement is not None and not placement.fits:
             checks.append(Check("10", "PrusaSlicer slices it", True,
-                                "not sliced: bigger than the bed", warn=True))
+                                "not sliced: bigger than the bed", warn=True, skipped=True))
         else:
             checks.append(slice_check(out, ps))
     if size_check is not None:
@@ -1378,7 +1379,8 @@ def slice_check(out: Path, ps: str) -> Check:
                             "--export-gcode", "--output", Path(tmp) / "check.bgcode", out], timeout=1800)
         except subprocess.TimeoutExpired:
             return Check("10", "PrusaSlicer slices it", False, "timed out after 30 min")
-        wrote = (Path(tmp) / "check.bgcode").exists() and "Slicing result exported" in r.stdout
+        gcode = Path(tmp) / "check.bgcode"
+        wrote = gcode.is_file() and gcode.stat().st_size > 0 and "Slicing result exported" in r.stdout
     log = r.stdout + r.stderr
     errors = list(dict.fromkeys(ln.split("]")[-1].strip() for ln in log.splitlines() if "[error]" in ln))
     conflicts = [e for e in errors if "conflict" in e]
@@ -1560,7 +1562,11 @@ def _audit_source(path: Path, _stamp: tuple) -> Source:
 
 def audit(f: Path, src_path: Optional[Path], key: str, slice_it: bool = False,
           explicit: Optional[dict] = None) -> tuple[list[str], list[str], list[str]]:
-    """(info, problems, warnings) of re-checking a written Prusa file, for `slicerbridge verify`.
+    return audit_details(f, src_path, key, slice_it, explicit)[:3]
+
+
+def audit_details(f: Path, src_path: Optional[Path], key: str, slice_it: bool, explicit: Optional[dict]):
+    """Audit messages plus the separate audit and slice outcomes.
 
     The checks are verify()'s, run as the conversion ran them: the plate, the slot-to-tool mapping
     and the placement come from the file's record (read_record()), and the comparisons need
@@ -1597,7 +1603,7 @@ def audit(f: Path, src_path: Optional[Path], key: str, slice_it: bool = False,
             plate = plates.get(number)
         if plate is None:
             return info, [f"the source has no plate {number} (plates {sorted(plates)}): is it the project this "
-                          f"file was made from?"], warnings
+                          f"file was made from?"], warnings, "failed", "skipped" if slice_it else "not_requested"
         types = typed_tools(src, mapping, printer)[0]
     else:
         info.append("no --source: the paint, colors, modifiers and size aren't compared, and each tool's "
@@ -1613,6 +1619,8 @@ def audit(f: Path, src_path: Optional[Path], key: str, slice_it: bool = False,
     if ps is None:
         warnings.append("PrusaSlicer isn't installed: it doesn't load the file (check 9)"
                         + (" or slice it (10)" if slice_it else ""))
+    audit_status = "passed"
+    slice_status = "skipped" if slice_it else "not_requested"
     for c in verify(f, src, plate, mapping, printer, prof, ps, slice_it, placement):
         line = f"{c.n}. {c.name}: {c.detail}"
         if c.n == "8" and not c.ok and placement is None:
@@ -1621,8 +1629,12 @@ def audit(f: Path, src_path: Optional[Path], key: str, slice_it: bool = False,
             warnings.append(line + " -- the file doesn't say whether the model is bigger than the bed: "
                                    "verify with --source to know")
             continue
+        if c.n == "10":
+            slice_status = "skipped" if c.skipped else "original" if c.ok else "failed"
+        elif not c.ok:
+            audit_status = "failed"
         (problems if not c.ok else warnings if c.warn else info).append(line)
-    return info, problems, warnings
+    return info, problems, warnings, audit_status, slice_status
 
 
 def print_table(rows: list, refused: list) -> None:

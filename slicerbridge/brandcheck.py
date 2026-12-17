@@ -35,7 +35,7 @@ import zipfile
 from pathlib import Path
 
 from .checks import orca as verify
-from .printers import BRAND_SLICERS, PRINTERS, Slicer, printer_of
+from .printers import Slicer
 
 KINDS = {"printer_settings_id": "machine", "print_settings_id": "process", "filament_settings_id": "filament"}
 
@@ -67,17 +67,13 @@ def foreign_presets(f: Path, slicer: Slicer) -> list[str]:
 
 
 
-def check(f: Path) -> tuple[str | None, list[str], list[str], list[str]]:
-    """(brand slicer name, info, problems, warnings) for one file; no slicer name when it has no brand slicer."""
-    key = printer_of(f)
-    slicer = BRAND_SLICERS.get(PRINTERS[key].vendor) if key else None
-    if slicer is None:
-        return None, [], [], []
+def check(f: Path, key: str, slicer: Slicer) -> verify.Slice:
+    """Preserve the slice evidence for both machine and human reports."""
     if not slicer.installed:
-        return slicer.name, [], [], [f"{slicer.name} isn't installed at {slicer.app}: skipped"]
-    info, problems, warnings = verify.slice_check(f, key, slicer).text()
+        return verify.Slice(slicer.name, skipped=f"{slicer.name} isn't installed at {slicer.app}: skipped")
+    result = verify.slice_check(f, key, slicer)
     foreign = foreign_presets(f, slicer)
     if foreign:
-        warnings.append(f"not among {slicer.name}'s own presets, so its menu shows the file's names "
+        result.warnings.append(f"not among {slicer.name}'s own presets, so its menu shows the file's names "
                         f"(same settings): {', '.join(foreign)}")
-    return slicer.name, info, problems, warnings
+    return result

@@ -250,7 +250,8 @@ def test_diagnostic_codes_and_tower_only_changes_are_not_model_colors(tmp_path, 
 
 
 @pytest.mark.parametrize("second", ["missing", "empty", "complete", "failed"])
-def test_retry_only_uses_its_own_plate_files_and_diagnostics(project, tmp_path, snapmaker, monkeypatch, second):
+def test_retry_only_uses_its_own_plate_files_and_diagnostics(tmp_path, snapmaker, monkeypatch, second):
+    project = bambu_project(tmp_path / "source.3mf", paint={0: 3})
     from slicerbridge.cli import main
     out = tmp_path / "out"
     assert engine.convert(project, "Cube", ["u1"], out) == (1, 0)
@@ -283,3 +284,61 @@ def test_retry_only_uses_its_own_plate_files_and_diagnostics(project, tmp_path, 
     assert engine.convert(project, "Again", ["u1"], out, slice_it=True) == (
         (1, 0) if second == "complete" else (0, 1))
     assert len(set(attempts)) == len(attempts) == 6
+
+
+def test_missing_slicers_and_no_matches_cannot_pass(tmp_path, project, snapmaker, monkeypatch, capsys):
+    from slicerbridge.cli import main
+    out = tmp_path / "out"
+    assert engine.convert(project, "Cube", ["u1"], out) == (1, 0)
+    missing = printers.Slicer("Absent", tmp_path / "missing")
+    monkeypatch.setitem(printers.SLICERS, "snapmaker", missing)
+    monkeypatch.setitem(printers.BRAND_SLICERS, printers.PRINTERS["k2plus"].vendor, missing)
+    brand = tmp_path / ("Test - " + printers.PRINTERS["k2plus"].label + ".3mf")
+    brand.write_bytes(project.read_bytes())
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    capsys.readouterr()
+    for args, status in ((["verify", str(out), "--slice"], "skipped"),
+                         (["brand-check", str(brand)], "skipped"),
+                         (["verify", str(empty)], "no_inputs"),
+                         (["brand-check", str(out)], "no_inputs")):
+        assert main(args) == 2
+        output = capsys.readouterr().out
+        assert "1/1 passed" not in output and "✓ pass" not in output
+        assert main([*args, "--json"]) == 2
+        report = json.loads(capsys.readouterr().out)
+        assert report["passed"] == 0
+        assert (report["files"][0]["slice"] if report["files"] else report["status"]) == status
+
+
+@pytest.mark.parametrize("mode", ["scaled", "retyped", "scaled_retyped", "crash", "incomplete", "original"])
+def test_exact_outcomes_and_mixed_batches(tmp_path, snapmaker, monkeypatch, capsys, mode):
+    from slicerbridge.cli import main
+    out = tmp_path / "out"
+    src = bambu_project(tmp_path / "cube.3mf", paint={0: 3})
+    assert engine.convert(src, "Cube", ["u1"], out) == (1, 0)
+    if mode == "crash":
+        snapmaker.crashes = True
+    elif mode != "original":
+        original = engine.slice_check
+
+        def sliced(path):
+            result = original(path)
+            if "scaled" in mode:
+                result.scales = {1: 0.8}
+            result.retyped = "retyped" in mode
+            result.incomplete = mode == "incomplete"
+            return result
+
+        monkeypatch.setattr(engine, "slice_check", sliced)
+    capsys.readouterr()
+    args = ["verify", str(out), "--require-exact", "--json"]
+    assert main(args) == (0 if mode == "original" else 2)
+    result = json.loads(capsys.readouterr().out)
+    assert result["files"][0]["slice"] == ("skipped" if mode == "crash" else mode)
+    assert result["files"][0]["audit"] == "passed"
+    assert result["passed"] == (mode == "original")
+    (out / "bad - Snapmaker U1.3mf").write_bytes(b"invalid")
+    assert main(args) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert len(result["files"]) == 2 and result["passed"] == (mode == "original")

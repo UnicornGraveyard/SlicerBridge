@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import threading
 from pathlib import Path
@@ -32,7 +33,7 @@ try:
 except ImportError as e:  # the server is an optional extra
     raise SystemExit("the MCP server needs the mcp package: pip install slicerbridge again") from e
 
-from .cli import main as cli_main
+from .cli import build_parser, main as cli_main, verification_report
 from .printers import SETS
 
 # All four hints on every tool, true or false: a client may read a missing one as its
@@ -69,6 +70,8 @@ def _run(*argv: str) -> str:
     out = io.StringIO()
     with _ONE_AT_A_TIME, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
+            if "--json" in argv and argv[0] in ("verify", "brand-check"):
+                return json.dumps(verification_report(build_parser().parse_args(list(argv))))
             code = cli_main(list(argv))
         except SystemExit as e:  # argparse errors and refusals made before any work
             code = e.code if isinstance(e.code, int) else 1
@@ -78,6 +81,8 @@ def _run(*argv: str) -> str:
             code = 1
             print(f"!! unexpected error in slicerbridge {' '.join(argv[:1])}: {type(e).__name__}: {e}\n"
                   f"   Please report it: https://github.com/UnicornGraveyard/SlicerBridge/issues")
+    if "--json" in argv and argv[0] in ("verify", "brand-check"):
+        return json.dumps({"status": "failed", "exit_code": code, "error": out.getvalue().strip(), "files": []})
     return out.getvalue().rstrip() + f"\n\n[exit status {code}: {'ok' if code == 0 else 'something failed or was refused'}]"
 
 
@@ -134,8 +139,13 @@ def verify_files(paths: PATHS,
                  source_path: Annotated[str, Field(description="The project they were made from; enables "
                                                                "the color and size checks.")] = "",
                  slice_files: Annotated[bool, Field(description="Also slice each file in its slicer "
-                                                                "(a minute or two each).")] = False) -> str:
+                                                                "(a minute or two each).")] = False,
+                 require_exact: bool = False, json_output: bool = False) -> str:
     argv = ["verify", *map(_path, paths)]
+    if require_exact:
+        argv.append("--require-exact")
+    if json_output:
+        argv.append("--json")
     if source_path:
         argv += ["--source", _path(source_path)]
     if slice_files:
@@ -146,8 +156,10 @@ def verify_files(paths: PATHS,
 @mcp.tool(description="Slice each file in the slicer its printer's maker ships (Creality Print, ElegooSlicer, "
                       "Anycubic Slicer Next, Flash Studio, QIDI Studio), where installed, and report what that "
                       "slicer makes of it.", annotations=READS)
-def brand_check(paths: PATHS, printers: PRINTERS = "all") -> str:
-    return _run("brand-check", *map(_path, paths), "--printers", printers)
+def brand_check(paths: PATHS, printers: PRINTERS = "all",
+                require_exact: bool = False, json_output: bool = False) -> str:
+    return _run("brand-check", *map(_path, paths), "--printers", printers,
+                *(["--require-exact"] if require_exact else []), *(["--json"] if json_output else []))
 
 
 @mcp.tool(description="Clean the paint of a painted multicolor .3mf: every same-color island smaller than "

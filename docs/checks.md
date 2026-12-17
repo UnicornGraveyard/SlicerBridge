@@ -4,6 +4,24 @@ Every file passes these before it's written. The paint decoder the checks use is
 separately from the conversion code, so the conversion never checks its own paint. Not all of it is
 independent, though: [what the checks share with the engines](#what-the-checks-share-with-the-engines).
 
+## Verification outcomes
+
+`verify` audits the files. Add `--source` for comparison and `--slice` for a fresh slice.
+`brand-check` tests an applicable brand slicer and skips the file audit. Both support `--json`.
+`--require-exact` includes slicing and checks the file and any supplied source by SHA-256 before and
+after verification. Each attempt uses a fresh directory. Retry output from a failed attempt cannot
+complete another attempt. A valid conversion may still be kept when slicing is unavailable.
+
+- Exit 0 means at least one file was checked and every requested check passed.
+- Exit 1 means at least one check failed. A failed audit can prevent a slice.
+- Exit 2 means no applicable inputs or incomplete verification. Argument errors can also exit 2.
+
+JSON includes `status`, `exit_code`, counts and a `files` array. Each file reports `audit` and `slice`
+separately. Only an `original` slice fulfills a slice request. A `scaled`, `retyped` or `scaled_retyped`
+copy is diagnostic. A skipped slice or incomplete material evidence counts as incomplete.
+`not_requested` means that stage was outside the request. Brand checks count only applicable files.
+The caller should compare the returned file list with the expected set.
+
 ## orca engine (Bambu Lab and OrcaSlicer-family printers)
 
 1. Not a white blob: the palette isn't all white.
