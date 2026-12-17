@@ -1549,6 +1549,12 @@ def convert_one(src: Source, printer_key: str, explicit: Optional[dict], slice_i
             name if ok else "(deleted)",
             ok,
         ))
+    # After a complete iteration (even if a plate failed its audit), keep only this
+    # run's passing plates. A raised exception still withdraws the whole target below.
+    current = set(names)
+    for old in printer_files(OUT, src.display, printer_key, prefix, suffix):
+        if old.name not in current:
+            withdraw(old, "the plate set changed")
     return rows
 
 
