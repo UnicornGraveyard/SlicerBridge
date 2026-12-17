@@ -104,6 +104,27 @@ def profiles(tmp_path, monkeypatch):
     return folder
 
 
+def test_prusa_audit_and_missing_slice_have_separate_results(tmp_path, profiles, capsys):
+    src = bambu_project(tmp_path / "source.3mf", plates=1)
+    out = tmp_path / "out"
+    assert prusa.convert(src, "Cube", ["xl"], out) == (1, 0)
+    capsys.readouterr()
+    assert main(["verify", str(out), "--source", str(src), "--require-exact", "--json"]) == 2
+    report = json.loads(capsys.readouterr().out)
+    assert report["files"][0]["audit"] == "passed" and report["files"][0]["slice"] == "skipped"
+    assert not report["passed"]
+
+
+def test_prusa_empty_gcode_isnt_a_success(tmp_path, monkeypatch):
+    def empty(cmd, **kw):
+        Path(cmd[cmd.index("--output") + 1]).touch()
+        return subprocess.CompletedProcess(cmd, 0, "Slicing result exported", "")
+
+    monkeypatch.setattr(prusa, "run_slicer", empty)
+    monkeypatch.setattr(prusa, "ensure_datadir", lambda: tmp_path)
+    assert not prusa.slice_check(tmp_path / "part.3mf", "prusa").ok
+
+
 @pytest.mark.parametrize("key", list(prusa.PRINTERS))
 def test_each_prusa_printer_gets_a_checked_file_per_plate(project, tmp_path, profiles, key, capsys):
     out = tmp_path / "out"

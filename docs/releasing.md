@@ -11,6 +11,21 @@ A release is a git tag. Pushing `v<version>` runs `.github/workflows/release.yml
    workflow's GitHub OIDC identity, which proves the `io.github.UnicornGraveyard` namespace;
 4. creates the GitHub release with the built files and the version's CHANGELOG notes.
 
+## Integrity checks before tagging
+
+Use the reviewed, combined commit. Run `python -m pytest -q`, `ruff check .` and
+`SLICERBRIDGE_SLICER_TESTS=1 python -m pytest -m slicer -rs`. Check the skip list.
+The fast suite includes `test_release_verification_cli_and_mcp` with synthetic slicer responses.
+The installed suite uses a painted plate and a plain plate in Snapmaker Orca.
+
+For a distribution batch, convert into a clean destination. Then run
+`slicerbridge verify out/Model --source Model.3mf --require-exact --json` per source.
+Run `slicerbridge brand-check out/Model --require-exact --json` for targets that have a separate brand app.
+Require exit 0, the full expected file and plate set, and original slices. Match the recorded SHA-256
+values to the actual files being packaged. Check warnings, including any CLI overrides, in the native app.
+A CLI slice cannot certify physical nozzle assignment, loaded filament or print quality.
+Leave tagging to the maintainer after review and CI.
+
 ## Each release
 
 1. Set the new version in `slicerbridge/__init__.py` and `server.json` (twice), and add its `CHANGELOG.md`

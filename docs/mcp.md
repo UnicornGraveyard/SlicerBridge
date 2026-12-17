@@ -79,3 +79,12 @@ slicing and run `verify_files` with slicing afterwards. The server runs one comm
 
 > Inspect ~/Models/dragon.3mf and tell me which printers it fits. Then convert it for the Creality and QIDI
 > printers, named "Dragon", and slice each file before keeping it.
+
+## Verification results
+
+`verify_files` and `brand_check` accept `json_output=true` to return the CLI's JSON report without a
+console footer. Set `require_exact=true` to request a fresh slice and SHA-256 checks. Pass
+`source_path` to `verify_files` for comparisons with the original project. A release check should
+require `status == "passed"`, the expected files, and `slice == "original"` for each file.
+An empty selection, an unavailable app, or a slice of a modified copy cannot pass.
+See [the verification outcomes](checks.md#verification-outcomes).

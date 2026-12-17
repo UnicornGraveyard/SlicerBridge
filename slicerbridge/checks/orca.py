@@ -992,6 +992,21 @@ class Slice:
     skipped: str = ""                              # why it wasn't sliced at all
     crash_note: str = ""                           # said instead of failing, if its command line crashed
 
+    retyped: bool = False
+    incomplete: bool = False
+
+    @property
+    def status(self) -> str:
+        if self.skipped or (self.crashed and self.crash_note):
+            return "skipped"
+        if self.exit or self.problems:
+            return "failed"
+        if not self.plates or self.incomplete:
+            return "incomplete"
+        if self.scales:
+            return "scaled_retyped" if self.retyped else "scaled"
+        return "retyped" if self.retyped else "original"
+
     @property
     def crashed(self) -> bool:
         """Its command line crashed, on the second try too."""
@@ -1045,8 +1060,14 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
     # gets the file as a downloader would, and a refusal is noted.
     newer = slicer in (SLICERS["orca"], SLICERS["snapmaker"])
     mix, retype, last = False, {}, {"crowded": False}
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as parent:
+        tmp = ""
+
         def run_on(crowded: bool) -> tuple[subprocess.CompletedProcess, dict]:
+            nonlocal tmp
+            # The same plate names and result.json recur on every attempt. Even a
+            # crashed slicer can leave valid-looking output behind.
+            tmp = tempfile.mkdtemp(dir=parent)
             last["crowded"] = crowded
             target = Path(tmp) / "scaled.3mf"
             scales = scaled_to_fit(f, target, cfg, crowded)
@@ -1129,6 +1150,9 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
             log = (run.stdout + run.stderr).splitlines()
             again = stalled() if run.returncode == 0 else {}
             for n, (gone, kept) in (again or first).items():
+                gcode = Path(tmp) / f"plate_{n}.gcode"
+                if run.returncode or not gcode.is_file() or not gcode.stat().st_size:
+                    continue  # no evidence about the retry's tool changes
                 name = f"plate {n}" if len(boxes) > 1 else "plate"
                 said = (f"filament{'s' * (len(gone) > 1)} {', '.join(map(str, gone))} only on the first layer "
                         f"and filament {kept} on every layer above it")
@@ -1137,7 +1161,7 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
                     f"{slicer.name} and look" if n in again else
                     f"{name}: {slicer.name}'s first slice printed {said}, without a tool change; sliced again, "
                     f"the second changes tools")
-        result.exit, result.scales = run.returncode, scales
+        result.exit, result.scales, result.retyped = run.returncode, scales, bool(retype)
         if run.returncode != 0:
             result.refused = refused_settings("\n".join(log))
             tail = [ln for ln in log if "shader" not in ln and "gl_FragColor" not in ln and "ERROR: 0:" not in ln][-6:]
@@ -1175,8 +1199,13 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
                 result.problems.append(f"{name}: {mine} filaments but the G-code changes tool {dict(facts['tools'])} -- "
                                        f"the colors won't print")
             elif len(deposited) < mine:
+                result.incomplete = True
                 result.warnings.append(f"{name}: only {len(deposited)} of {mine} expected filaments laid material "
                                        "outside the tower. Check the preview for missing colors")
+            elif not uses.get(n) or not uses[n].issubset({t + 1 for t in deposited}):
+                result.incomplete = True
+                result.warnings.append(f"{name}: cannot confirm the expected model filaments "
+                                       f"{sorted(uses.get(n, []))} from the deposited tools {sorted(deposited)}")
             if facts["tower"]:
                 tw = facts["tower"]
                 s = scales.get(n, 1.0)
