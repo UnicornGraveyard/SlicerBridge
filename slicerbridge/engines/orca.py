@@ -49,7 +49,7 @@ from .._vendor.panda2prusa.paint import transform_states
 from .._vendor.panda2prusa.transform import Transform
 
 from .. import brim as model_brim
-from .. import slice_data, tall
+from .. import purge, slice_data, tall
 from .. import templates as templates_build
 from ..carry import carry_print_settings, marked_changed, skipped_note
 from ..checks import orca as verify
@@ -666,12 +666,15 @@ def flush_matrix(src_cfg: dict, used: list[int], base: dict) -> list[str]:
 
     Bambu Studio sizes them from the colors (black to bone white purges far more
     than the reverse); a dual-nozzle H2C/H2D keeps one matrix per nozzle, and
-    the larger of the two is taken. The printer's own flush_multiplier still
+    take the larger here. compose() restores matching Bambu blocks. The printer's own flush_multiplier still
     applies on top, as it would to the values OrcaSlicer computes from colors.
     Without a usable source matrix, the printer's default for every change.
     """
     n = len(src_cfg.get("filament_colour", []))
-    m = [float(v) for v in src_cfg.get("flush_volumes_matrix", [])]
+    try:
+        m = purge.volumes(src_cfg, n) if "flush_volumes_matrix" in src_cfg else []
+    except ValueError as e:
+        raise Refusal(str(e)) from e
     k = len(used)
     if n and m and len(m) % (n * n) == 0:
         blocks = len(m) // (n * n)
@@ -829,6 +832,20 @@ def compose(key: str, meta: dict, tsettings: dict, src_cfg: dict, ordered: list[
     s["flush_volumes_matrix"] = flush_matrix(src_cfg, used, base)
     vector = base.get("flush_volumes_vector") or ["140"]
     s["flush_volumes_vector"] = [vector[0]] * (2 * len(types))
+    if PRINTERS[key].slicer == "bambu" and purge.same_layout(src_cfg, base):
+        n = len(src_cfg["filament_colour"])
+        try:
+            values = purge.volumes(src_cfg, n, purge.capacity(base))
+        except ValueError as e:
+            raise Refusal(str(e)) from e
+        s["flush_volumes_matrix"] = [str(src_cfg["flush_volumes_matrix"][b + (i - 1) * n + j - 1])
+                                     for b in range(0, len(values), n * n) for i in used for j in used]
+        # Bambu Studio will load mismatched counts, then refuse to slice (exit 156).
+        blocks = len(values) // (n * n)
+        multipliers = src_cfg.get("flush_multiplier", base.get("flush_multiplier", ["1"]))
+        if isinstance(multipliers, list) and len(multipliers) == 1:
+            multipliers = multipliers * blocks
+        s["flush_multiplier"] = multipliers
     s["curr_bed_type"] = templates_build.bed_type_for(key, base, src_cfg)
 
     # Filament numbers set project-wide (support in one color, say). 0 is the default; the
@@ -953,6 +970,8 @@ def settle(key: str, settings: dict, carried: dict, base: dict) -> tuple[dict, d
                               else f"{slicer} dropped it")
                 elif k == "different_settings_to_system":
                     continue  # follows the carried keys; settled with them
+                elif k in SLICER_OWNED and k not in back:
+                    raise Refusal(f"{slicer} dropped {k} during read-back")
                 elif k in SLICER_OWNED or (isinstance(settings.get(k), list) and isinstance(back.get(k), list)
                                            and back[k][:len(settings[k])] == settings[k]) or (
                         isinstance(settings.get(k), str) and isinstance(back.get(k), str)
@@ -1077,7 +1096,18 @@ def write(m: Model, key: str, slice_it: bool, out: Path, prefix: str = "", suffi
     while True:
         settings = compose(key, meta, tsettings, m.src_cfg, m.ordered, m.used, m.mapping, carried, placements, bed,
                            tower_width, tower_brim)
+        if printer.slicer == "bambu":
+            try:
+                purge.validate(settings, base)
+            except ValueError as e:
+                raise Refusal(str(e)) from e
         settings, dropped = settle(key, settings, carried, base)
+        if printer.slicer == "bambu":
+            try:
+                purge.validate(settings, base)
+                purge.compare(settings, base, m.src_cfg, m.used)
+            except ValueError as e:
+                raise Refusal(str(e)) from e
 
         transforms = {oid: tr for pl in placements for oid, tr in pl.transforms.items()}
         identity = all(old == new for old, new in m.mapping.items())

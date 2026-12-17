@@ -51,7 +51,7 @@ And whatever the source:
      only the slower tower, with a warning.
 
 The paint decoder is checks/u1.py's, written from the format: the conversion
-engine (Panda2Prusa) never checks its own work. Standard library only.
+engine (Panda2Prusa) never checks its own work.
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import slice_data, templates as templates_build
+from .. import purge, slice_data, templates as templates_build
 from ..printers import (BAMBU_TYPES, CRASHES, PRINTERS, SLICERS, TEMPLATES, U1_LABEL, Slicer, refused_settings,
                         run_slicer)
 from . import u1
@@ -620,6 +620,11 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
     with zipfile.ZipFile(f) as z:
         leftovers = slice_data.leftovers(z)
         cfg = json.loads(z.read("Metadata/project_settings.config").decode())
+        if printer.slicer == "bambu":
+            try:
+                purge.validate(cfg, tpl)
+            except ValueError as e:
+                return [], [str(e)], []
         codes = u1.paint_codes(z)
         ms = u1.model_settings(z)
         file_stamp = u1.stamp(z)
@@ -735,6 +740,11 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
 
     sf = source_facts(src)
     mapping, used = sf["mapping"], sf["used"]
+    if printer.slicer == "bambu" and len(used) == k:
+        try:
+            purge.compare(cfg, tpl, src_cfg, used)
+        except ValueError as e:
+            problems.append(str(e))
     info.append(f"source    : uses slots {used} -> filaments {[mapping[s] for s in used]}")
     info.append("paint leaves: " + ", ".join(f"F{s}:{hist[s]:,}" for s in sorted(hist)))
     if len(used) > printer.tools:

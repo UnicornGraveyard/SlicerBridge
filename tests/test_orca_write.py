@@ -255,3 +255,73 @@ def test_swapped_paint_fails_even_when_totals_match(tmp_path, slicer, key, subdi
     capsys.readouterr()
     assert main(["verify", str(f), "--source", str(src)]) == 1
     assert "object 1" in capsys.readouterr().out
+
+
+@pytest.fixture
+def bambu_target(monkeypatch, request):
+    import sys
+    monkeypatch.setattr(sys.modules[__name__], "KEY", request.param)
+    fake = request.getfixturevalue("slicer")
+    fake.template(nozzle_diameter=["0.4"] * (2 if KEY == "h2c" else 1), flush_multiplier=["1"])
+    return fake
+
+
+@pytest.mark.parametrize("bambu_target", ["h2c", "a1"], indirect=True)
+def test_invalid_purge_data_fails_verification_and_conversion(tmp_path, bambu_target, capsys):
+    from builders import _rezip
+    made, f = _convert(tmp_path, 40)
+    assert made == (1, 0)
+    cfg = _settings(f)
+    src = tmp_path / "tall40.3mf"
+    for matrix in (None, [], ["0"] * 9, ["0"] * 18, ["0", "nan", "5"] * 3, ["-1"] * 9,
+                   ["oops"] * 9, ["0", "inf", "0"] * 3, ["5"] * 8):
+        bad = dict(cfg)
+        if matrix is None:
+            del bad["flush_volumes_matrix"]
+        else:
+            bad["flush_volumes_matrix"] = matrix
+        _rezip(f, {"Metadata/project_settings.config": json.dumps(bad)})
+        assert any("flush_volumes_matrix" in p for p in check.audit(f, src, KEY)[1])
+    assert _convert(tmp_path, 40, flush_volumes_matrix=["0"] * 25)[0] == (0, 1)
+    assert "flush_volumes_matrix" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bambu_target", ["h2c"], indirect=True)
+def test_same_target_keeps_directional_purge_blocks(tmp_path, bambu_target):
+    p = printers.PRINTERS[KEY]
+    matrix = [str(0 if i == j else 100 * b + 10 * i + j) for b in (1, 2) for i in range(5) for j in range(5)]
+    made, f = _convert(tmp_path, 40, printer_model=p.label, printer_settings_id=p.machine,
+                       nozzle_diameter=["0.4", "0.4"], flush_volumes_matrix=matrix)
+    assert made == (1, 0)
+    assert _settings(f)["flush_volumes_matrix"] == [
+        matrix[b * 25 + i * 5 + j] for b in (0, 1) for i in (0, 2, 4) for j in (0, 2, 4)]
+    from builders import _rezip
+    cfg = _settings(f)
+    assert cfg["flush_multiplier"] == ["1", "1"]
+    before = cfg["flush_volumes_matrix"]
+    after = [*before[9:], *before[:9]]
+    _rezip(f, {"Metadata/project_settings.config": json.dumps(dict(cfg, flush_volumes_matrix=after))})
+    assert any("block 1 changed" in p for p in check.audit(f, tmp_path / "tall40.3mf", KEY)[1])
+    bambu_target.reads["flush_volumes_matrix"] = (before, before[:9])
+    assert _convert(tmp_path, 41, printer_settings_id=p.machine, nozzle_diameter=["0.4", "0.4"],
+                    flush_volumes_matrix=matrix)[0] == (0, 1)
+
+
+def test_purge_for_dedicated_and_shared_nozzles():
+    from slicerbridge import purge
+    tpl = {"nozzle_diameter": ["0.4"] * 2}
+    cfg = {"filament_colour": ["A", "B"], "filament_map": ["1", "2"], "flush_volumes_matrix": ["0"] * 8,
+           "flush_multiplier": ["1", "1"]}
+    purge.validate(cfg, tpl)
+    cfg["filament_map"] = ["2", "2"]
+    cfg["flush_volumes_matrix"][1] = "100"
+    with pytest.raises(ValueError, match="shared nozzle 2"):
+        purge.validate(cfg, tpl)
+    cfg["flush_volumes_matrix"][5] = "100"
+    purge.validate(cfg, tpl)
+    cfg["flush_multiplier"] = ["1"]
+    with pytest.raises(ValueError, match="one flush_multiplier"):
+        purge.validate(cfg, tpl)
+    cfg["flush_multiplier"] = ["1", "0"]
+    with pytest.raises(ValueError, match="shared nozzle 2"):
+        purge.validate(cfg, tpl)
