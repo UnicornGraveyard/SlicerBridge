@@ -1045,8 +1045,14 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
     # gets the file as a downloader would, and a refusal is noted.
     newer = slicer in (SLICERS["orca"], SLICERS["snapmaker"])
     mix, retype, last = False, {}, {"crowded": False}
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as parent:
+        tmp = ""
+
         def run_on(crowded: bool) -> tuple[subprocess.CompletedProcess, dict]:
+            nonlocal tmp
+            # The same plate names and result.json recur on every attempt. Even a
+            # crashed slicer can leave valid-looking output behind.
+            tmp = tempfile.mkdtemp(dir=parent)
             last["crowded"] = crowded
             target = Path(tmp) / "scaled.3mf"
             scales = scaled_to_fit(f, target, cfg, crowded)
@@ -1129,6 +1135,9 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
             log = (run.stdout + run.stderr).splitlines()
             again = stalled() if run.returncode == 0 else {}
             for n, (gone, kept) in (again or first).items():
+                gcode = Path(tmp) / f"plate_{n}.gcode"
+                if run.returncode or not gcode.is_file() or not gcode.stat().st_size:
+                    continue  # no evidence about the retry's tool changes
                 name = f"plate {n}" if len(boxes) > 1 else "plate"
                 said = (f"filament{'s' * (len(gone) > 1)} {', '.join(map(str, gone))} only on the first layer "
                         f"and filament {kept} on every layer above it")

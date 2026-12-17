@@ -247,3 +247,39 @@ def test_diagnostic_codes_and_tower_only_changes_are_not_model_colors(tmp_path, 
     monkeypatch.setattr(check, "run_slicer", run)
     result = check.slice_check(f, "u1")
     assert any("colors won't print" in s for s in result.problems)
+
+
+@pytest.mark.parametrize("second", ["missing", "empty", "complete", "failed"])
+def test_retry_only_uses_its_own_plate_files_and_diagnostics(project, tmp_path, snapmaker, monkeypatch, second):
+    from slicerbridge.cli import main
+    out = tmp_path / "out"
+    assert engine.convert(project, "Cube", ["u1"], out) == (1, 0)
+    f = next((out / "Cube").glob("*.3mf"))
+    attempts = []
+
+    def retry(cmd, **kwargs):
+        dest = check.Path(cmd[cmd.index("--outputdir") + 1])
+        attempts.append(dest)
+        first = len(attempts) % 2
+        if first:
+            (dest / "result.json").write_text('{"error_string":"obsolete diagnostic"}')
+        for n in (1, 2):
+            if not first and n == 2 and second == "missing":
+                continue
+            data = _gcode((20, 10), grams="17" if first else "42")
+            if not first and n == 2 and second == "empty":
+                data = ""
+            (dest / f"plate_{n}.gcode").write_text(data)
+        return check.subprocess.CompletedProcess(cmd, -11 if first else int(second == "failed"), "", "")
+
+    monkeypatch.setattr(check, "run_slicer", retry)
+    result = engine.slice_check(f)
+    assert "obsolete diagnostic" not in str(result.text())
+    if second in ("missing", "empty"):
+        assert any("plate 2" in p and "no G-code" in p for p in result.problems)
+    if second == "complete":
+        assert not result.problems and [p[2]["grams"] for p in result.plates] == [42, 42]
+    assert main(["verify", str(f), "--slice"]) == (0 if second == "complete" else 1)
+    assert engine.convert(project, "Again", ["u1"], out, slice_it=True) == (
+        (1, 0) if second == "complete" else (0, 1))
+    assert len(set(attempts)) == len(attempts) == 6
