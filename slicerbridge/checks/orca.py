@@ -51,7 +51,7 @@ And whatever the source:
      only the slower tower, with a warning.
 
 The paint decoder is checks/u1.py's, written from the format: the conversion
-engine (Panda2Prusa) never checks its own work. Standard library only.
+engine (Panda2Prusa) never checks its own work.
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import templates as templates_build
+from .. import purge, slice_data, templates as templates_build
 from ..printers import (BAMBU_TYPES, CRASHES, PRINTERS, SLICERS, TEMPLATES, U1_LABEL, Slicer, refused_settings,
                         run_slicer)
 from . import u1
@@ -108,7 +108,7 @@ ACE_BLOCK = "{ if magic_mask_with_box == -1392 }"
 ACE_GUARD = ("{ if size(filament_type) > 0 && size(filament_type) == size(ace_t_box_vector) "
              "&& size(filament_type) == size(ace_t_slot_vector) }")
 WHITE = {"#FFFFFF", "#FFFFFFFF"}
-BAMBU_LEFTOVERS = re.compile(r"^Metadata/(plate_\d+\.json|filament_sequence\.json|plate_\d+\.gcode(\.md5)?)$")
+
 # Settings OrcaSlicer keeps one value per plate, or adds on its own when it saves.
 PER_PLATE = {"wipe_tower_x", "wipe_tower_y"}
 
@@ -618,8 +618,13 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
     printer = PRINTERS[key]
     meta, tpl, tpl_stamp = template(key)
     with zipfile.ZipFile(f) as z:
-        names = z.namelist()
+        leftovers = slice_data.leftovers(z)
         cfg = json.loads(z.read("Metadata/project_settings.config").decode())
+        if printer.slicer == "bambu":
+            try:
+                purge.validate(cfg, tpl)
+            except ValueError as e:
+                return [], [str(e)], []
         codes = u1.paint_codes(z)
         ms = u1.model_settings(z)
         file_stamp = u1.stamp(z)
@@ -686,7 +691,6 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
     want_bed = templates_build.bed_type_for(key, tpl, src_cfg)
     if cfg.get("curr_bed_type") != want_bed:
         problems.append(f"bed type {cfg.get('curr_bed_type')!r}, want {want_bed!r} for this printer")
-    leftovers = [n for n in names if BAMBU_LEFTOVERS.match(n)]
     if leftovers:
         problems.append(f"Bambu's slice leftovers still inside: {leftovers}")
     # 12b. read the same in the brands' own slicers (brandcheck.py)
@@ -736,6 +740,11 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
 
     sf = source_facts(src)
     mapping, used = sf["mapping"], sf["used"]
+    if printer.slicer == "bambu" and len(used) == k:
+        try:
+            purge.compare(cfg, tpl, src_cfg, used)
+        except ValueError as e:
+            problems.append(str(e))
     info.append(f"source    : uses slots {used} -> filaments {[mapping[s] for s in used]}")
     info.append("paint leaves: " + ", ".join(f"F{s}:{hist[s]:,}" for s in sorted(hist)))
     if len(used) > printer.tools:
@@ -773,6 +782,8 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
                 if want_hist.get(s, 0) != hist.get(s, 0)}
         problems.append(f"paint leaves per filament don't match the source after mapping "
                         f"(filament: want, got) {dict(sorted(diff.items()))} -- colors on the wrong filaments")
+    elif painted and (why := u1.paint_problem(src, f, mapping)):
+        problems.append(why)
     return info, problems, warnings
 
 
