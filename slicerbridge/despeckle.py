@@ -37,7 +37,7 @@ from math import sqrt
 from pathlib import Path
 
 from .errors import Refusal
-from .output import land, partial
+from .output import land, partial, protect_source
 from .printers import STAMP
 
 MIN_AREA = 1.0        # mm²
@@ -616,8 +616,8 @@ def despeckle(src: Path, dst: Path | None, min_area: float = MIN_AREA, max_passe
     only then put in place; `src` is never written."""
     if not min_area > 0:
         raise Refusal(f"the smallest island to keep must be a positive area in mm², not {min_area:g}")
-    if dst is not None and dst.resolve() == src.resolve():
-        raise Refusal(f"{src.name} would be written over: give the despeckled file another name")
+    if dst is not None:
+        protect_source(src, dst)
     try:
         z = zipfile.ZipFile(src)
     except zipfile.BadZipFile:

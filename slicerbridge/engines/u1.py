@@ -54,7 +54,7 @@ from .. import templates as templates_build
 from ..carry import carry_print_settings, skipped_note
 from ..checks import orca as orca_check, u1 as u1check
 from ..errors import Refusal
-from ..output import land, partial, withdraw
+from ..output import land, partial, protect_source, withdraw
 from ..printers import (SLICERS, STAMP, U1_LABEL, ensure_installed, not_found, out_path as named_path, refused_settings,
                         run_slicer)
 from ..source import palette
@@ -680,6 +680,7 @@ def convert(src: Path, name: str, keys: list[str], out: Path, prefix: str = "", 
             suffix: str = "") -> tuple[int, int]:
     """Write `name`'s U1 file into out/<name>/; returns (written, refused or failed).
     `slice_it`: slice it in Snapmaker Orca first."""
+    protect_source(src, named_path(out, name, "u1", prefix, suffix))
     refused: dict = {}
     try:
         while True:
