@@ -2,6 +2,7 @@
 import json
 import subprocess
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,17 @@ def test_template_retry_requires_its_own_export(tmp_path, monkeypatch, first, se
     printer = printers.PRINTERS["h3c"]
     slicer = printers.Slicer("Bambu Studio", tmp_path / "BambuStudio.app")
     name = printer.filaments["PLA"]
-    (tmp_path / "out").mkdir()
+    slicer.binary.parent.mkdir(parents=True)
+    slicer.binary.touch()
+    monkeypatch.setitem(printers.SLICERS, "bambu", slicer)
+    monkeypatch.setitem(printers.PRINTERS, "h3c", replace(printer, filaments={"PLA": name}))
+    monkeypatch.setattr(templates, "TEMPLATES", tmp_path / "templates")
+    monkeypatch.setattr(templates, "app_version", lambda s: "02.09.02.65")
+    monkeypatch.setattr(templates, "filament_keys", lambda *a: [])
+    monkeypatch.setattr(templates, "preset_index", lambda *a: {
+        ("machine", printer.machine): slicer.binary, ("process", printer.process): slicer.binary,
+        ("filament", name): slicer.binary})
+    monkeypatch.setattr(templates, "flatten", lambda *a: {})
     monkeypatch.setattr(templates, "_for_cli", lambda *a: tmp_path / "pla.json")
     monkeypatch.setattr(templates, "_flat_for_cli", lambda *a: {})
     destinations = []
@@ -37,15 +48,11 @@ def test_template_retry_requires_its_own_export(tmp_path, monkeypatch, first, se
 
     monkeypatch.setattr(templates, "run_slicer", run)
 
-    def export():
-        return templates._one_template(slicer, printer, "PLA", name, {("filament", name): True},
-                                       tmp_path / "machine", tmp_path / "process", {}, {}, tmp_path)
-
+    problems = templates.build("h3c")
+    cache = templates.TEMPLATES / "h3c"
     if second == "fresh":
-        why, (_, path) = export()
-        assert not why and templates._settings_of(path)["attempt"] == 2
+        assert not problems and templates._settings_of(cache / "PLA.3mf")["attempt"] == 2
     else:
         message = "window restoration" if second == "timeout" else "no fresh"
-        with pytest.raises(templates._Stalled, match=message):
-            export()
+        assert message in problems[0] and not cache.exists()
     assert len(set(destinations)) == 2
