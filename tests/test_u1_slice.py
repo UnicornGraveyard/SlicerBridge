@@ -14,7 +14,7 @@ def _gcode(tower_at, time="1h 10m 5s", grams="12.5", reach=10.0, tools=2):
     """One plate's G-code: 3 mm of model, 1.5 mm of prime tower `reach` mm wide at `tower_at`, two tools
     (or with `tools` 1, the one: a plate printed in a single filament)."""
     x, y = tower_at
-    return (f"; HEADER_BLOCK_START\n; model printing time: 1h 2m; total estimated time: 1h 10m\nM83\nT0\n"
+    return (f"; HEADER_BLOCK_START\n; model printing time: 1h 2m; total estimated time: 1h 10m\nM83\n;LAYER_CHANGE\nT0\n"
             f";TYPE:Outer wall\nG1 X10 Y10 E2.5\n;TYPE:Prime tower\nG1 X{x} Y{y} E1\nG1 X{x + reach} Y{y} E0.5\n"
             f"G1 E-0.8\n{'T1' if tools > 1 else ''}\n;TYPE:Inner wall\nG1 X12 Y12 E0.5\n"
             f"; estimated printing time (normal mode) = {time}\n; total filament used [g] = {grams}\n")
@@ -230,3 +230,20 @@ def test_a_painted_plate_sliced_with_one_tool_still_fails(tmp_path, snapmaker, c
     assert engine.convert(src, "Mask", ["u1"], tmp_path / "out", slice_it=True) == (0, 1)
     assert "plate 2: 3 filaments but the G-code changes tool {0: 1} -- the colors won't print" in capsys.readouterr().out
     assert not list((tmp_path / "out" / "Mask").glob("*.3mf"))
+
+
+@pytest.mark.parametrize("extra", ["T1000\nT255\n", "T1000\nT1001\nT65535\nT65279\n",
+                                   "T1\n; FEATURE: Prime tower\nG1 X6 Y7 E1\n", "T1\nT0\n"])
+def test_diagnostic_codes_and_tower_only_changes_are_not_model_colors(tmp_path, monkeypatch, extra):
+    src = bambu_project(tmp_path / "cube.3mf", plates=1)
+    assert engine.convert(src, "Cube", ["u1"], tmp_path / "out") == (1, 0)
+    f = next((tmp_path / "out" / "Cube").glob("*.3mf"))
+
+    def run(cmd, **kwargs):
+        gcode = check.Path(cmd[cmd.index("--outputdir") + 1]) / "plate_1.gcode"
+        gcode.write_text("M83\n; CHANGE_LAYER\nT0\n; FEATURE: Outer wall\nG1 X5 Y7 E1\n" + extra)
+        return check.subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(check, "run_slicer", run)
+    result = check.slice_check(f, "u1")
+    assert any("colors won't print" in s for s in result.problems)

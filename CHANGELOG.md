@@ -8,7 +8,8 @@
   and the file wasn't written. Each plate is now held to the filaments its own objects print in: each part's own
   where a face is unpainted, every filament painted onto a face, and a modifier's where it names another. A plate
   that uses two or more and slices with one tool still fails. The Bambu Lab, OrcaSlicer-family and Snapmaker U1
-  files share this check. PrusaSlicer's has no such test.
+  files share this check. It counts tools depositing material on layers outside the tower, ignoring Bambu
+  diagnostic commands. Partial color coverage gets a preview warning. PrusaSlicer's has no such test.
 - A Snapmaker U1 file names its filaments as Snapmaker Orca 2.4.2 does. 2.4.2 gave every U1 filament preset its
   nozzle: 2.4.1's `Generic ABS` is `Generic ABS @U1 0.4 nozzle`, and eleven more the U1 engine uses were renamed
   the same way. U1 files named the old ones, which 2.4.2 no longer has, and `scripts/u1_filaments.py` couldn't

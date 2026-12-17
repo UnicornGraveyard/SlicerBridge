@@ -844,9 +844,10 @@ def gcode_facts(path: Path) -> dict:
                 relative = False
             elif word == "G92":
                 e = float(dict(AXIS.findall(code)).get("E", e))
-            elif TOOL.match(word):
-                tools[int(word[1:])] += 1
-                tool = int(word[1:]) if int(word[1:]) < 200 else tool  # T1000 and up: Bambu's own, not a filament
+            elif (match := TOOL.fullmatch(word)) and int(match[1]) < 200:
+                # Bambu also writes T255, T1000, T65535 etc. for machine operations.
+                tool = int(match[1])
+                tools[tool] += 1
             elif word in templates_build.MANUAL_CHANGE:
                 manual[word] += 1
     return {"tools": tools, "manual": manual, "tower": tower if tower[0] != math.inf else None,
@@ -1168,9 +1169,14 @@ def slice_check(f: Path, key: str, slicer: Slicer | None = None) -> Slice:
             # Held to the filaments its own objects print in, not the project's: a plain part on a
             # plate of its own prints with one tool beside a painted model on another (SB-12).
             mine = len(uses[n]) if uses.get(n) else k
-            if mine > 1 and len(facts["tools"]) < 2:
+            # A T command alone (or a purge on the tower) doesn't put color on the part.
+            deposited = {t for t in facts["layers"] if t < k}
+            if not deposited or (mine > 1 and len(deposited) < 2):
                 result.problems.append(f"{name}: {mine} filaments but the G-code changes tool {dict(facts['tools'])} -- "
                                        f"the colors won't print")
+            elif len(deposited) < mine:
+                result.warnings.append(f"{name}: only {len(deposited)} of {mine} expected filaments laid material "
+                                       "outside the tower. Check the preview for missing colors")
             if facts["tower"]:
                 tw = facts["tower"]
                 s = scales.get(n, 1.0)

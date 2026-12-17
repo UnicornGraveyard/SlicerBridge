@@ -142,7 +142,7 @@ def test_the_slice_check_says_which_preference_and_slices_with_it_on(tmp_path, m
             return subprocess.CompletedProcess(cmd, 194, "run found error, exit | Selected nozzle temperatures are "
                                                "incompatible. Each filament's nozzle temperature must fall", "")
         out = Path(cmd[cmd.index("--outputdir") + 1])
-        (out / "plate_1.gcode").write_text("T0\nG1 X1 Y1 E1\nT1\nG1 X2 Y2 E2\n", encoding="utf-8")
+        (out / "plate_1.gcode").write_text(";LAYER_CHANGE\nT0\nG1 X1 Y1 E1\nT1\nG1 X2 Y2 E2\n", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setitem(printers.SLICERS, "orca", replace(printers.SLICERS["orca"], app=tmp_path / "orca"))
@@ -168,7 +168,7 @@ def test_snapmaker_orca_with_no_switch_is_checked_on_a_copy_with_its_hot_filamen
             return subprocess.CompletedProcess(cmd, 194, "Cannot print multiple filaments which have large difference "
                                                "of temperature together.\nrun found error, exit", "")
         out = Path(cmd[cmd.index("--outputdir") + 1])
-        (out / "plate_1.gcode").write_text("T0\nG1 X1 Y1 E1\nT1\nG1 X2 Y2 E2\n", encoding="utf-8")
+        (out / "plate_1.gcode").write_text(";LAYER_CHANGE\nT0\nG1 X1 Y1 E1\nT1\nG1 X2 Y2 E2\n", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setitem(printers.SLICERS, "snapmaker", replace(printers.SLICERS["snapmaker"], app=tmp_path / "snap"))
