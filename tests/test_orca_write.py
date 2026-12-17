@@ -88,119 +88,6 @@ def _convert(tmp_path, size, **extra):
     return made, tmp_path / "out" / "Tall" / f"Tall - {printers.PRINTERS[KEY].label}.3mf"
 
 
-@pytest.mark.parametrize("size, step", [(120.0, 0), (205.0, 1), (230.0, 2)])
-def test_a_tall_plate_gets_the_heaviest_tower_it_has_room_for(tmp_path, slicer, capsys, size, step):
-    assert _convert(tmp_path, size)[0] == (1, 0)
-    name, rules = tall.STEPS["orca"][step]
-    want = tall.settings(slicer.settings, rules)
-    got = _settings(tmp_path / "out" / "Tall" / f"Tall - {printers.PRINTERS[KEY].label}.3mf")
-    assert want and {k: got[k] for k in want} == want
-    assert all(got[k] == slicer.settings[k] for k in tall.settings(slicer.settings, tall.TOWER["orca"]) if k not in want)
-    assert set(want) <= set(got["different_settings_to_system"][0].split(";"))
-    assert len(slicer.runs) == 1  # read back once: placement's step is check 14's
-    assert f"over 100{', but' if step == 2 else ':'}" in (out := capsys.readouterr().out) and name in out
-    assert "heavier tower base has no room" not in out  # check 14's warning: the line above says it
-
-
-def test_a_tower_check_14_finds_room_for_is_rebuilt_at_that_step(tmp_path, slicer, capsys):
-    """An auto brim squeezed to 3 mm leaves placement room for the slower tower only; at the spot it got,
-    check 14 finds room for the brim and spacing on the printer's own ribs, and the file is made again so."""
-    slicer.template(prime_tower_brim_width="-1")
-    made, f = _convert(tmp_path, 216.0)
-    assert made == (1, 0)
-    assert len(slicer.runs) == 2  # the first file, then the one rebuilt at check 14's step
-    got = _settings(f)
-    want = tall.settings(slicer.settings, tall.STOCK_RIBS["orca"])
-    assert {k: got[k] for k in want} == want and got["prime_tower_brim_width"] == "10"  # not the squeezed 3
-    assert got["wipe_tower_extra_rib_length"] == slicer.settings["wipe_tower_extra_rib_length"]
-    out = capsys.readouterr().out
-    assert "over 100: heavier prime tower on the printer's own ribs" in out
-    assert "prime tower brim 3 mm" not in out
-
-
-def test_a_rebuilt_tower_keeps_its_own_brim_over_the_squeezed_one(tmp_path, slicer, monkeypatch, capsys):
-    """Placement squeezed the auto brim to 3 mm (slower tower only); where check 14 then finds room at that
-    spot for the printer's own ribs, the rebuilt file has that step's 10 mm brim, not the 3 (#16)."""
-    slicer.template(prime_tower_brim_width="-1")
-    owed = iter([1])  # check 14's verdict on the first file; the rebuilt one is kept
-    monkeypatch.setattr(check, "owed_step_of", lambda f, key: next(owed, None))
-    made, f = _convert(tmp_path, 222.0)
-    assert made == (1, 0) and len(slicer.runs) == 2
-    assert _settings(f)["prime_tower_brim_width"] == "10"
-    assert "prime tower brim 3 mm" not in capsys.readouterr().out
-
-
-def test_a_carried_value_the_slicer_wont_load_keeps_the_printers(tmp_path, slicer, capsys):
-    slicer.refuses = {"brim_width": "6"}
-    made, f = _convert(tmp_path, 40.0, brim_width="6", wall_loops="4")
-    assert made == (1, 0) and len(slicer.runs) == 2  # refused, then read back without it
-    got = _settings(f)
-    assert got["brim_width"] == slicer.settings["brim_width"] and got["wall_loops"] == "4"
-    assert "brim_width" not in got["different_settings_to_system"][0].split(";")
-    assert "kept the printer's own brim_width (OrcaSlicer won't take '6'" in capsys.readouterr().out
-
-
-def test_a_setting_that_isnt_carried_is_named(tmp_path, slicer, capsys):
-    """Not a setting of this slicer, or kept per nozzle: it used to vanish without a word."""
-    made, _f = _convert(tmp_path, 40.0, seam_slope_made_up="1", brim_width=["5", "6"])
-    assert made == (1, 0)
-    assert ("not carried: brim_width (kept per nozzle); seam_slope_made_up (not a setting of the printer's slicer)"
-            in capsys.readouterr().out)
-
-
-def test_a_carried_value_read_back_as_another_keeps_the_printers(tmp_path, slicer, capsys):
-    slicer.reads = {"wall_loops": ("4", "3")}
-    made, f = _convert(tmp_path, 40.0, wall_loops="4")
-    assert made == (1, 0) and _settings(f)["wall_loops"] == slicer.settings["wall_loops"]
-    assert "wall_loops (OrcaSlicer read '4' back as '3')" in capsys.readouterr().out
-
-
-def test_what_the_slicer_pads_or_respaces_is_written_as_it_reads_it(tmp_path, slicer):
-    slicer.template(thumbnails="48x48/PNG,300x300/PNG")
-    own = slicer.settings["extruder_colour"]
-    slicer.reads = {"extruder_colour": (own, [*own, "#FFFFFF"]),
-                    "thumbnails": ("48x48/PNG,300x300/PNG", "48x48/PNG, 300x300/PNG")}
-    made, f = _convert(tmp_path, 40.0)
-    assert made == (1, 0) and len(slicer.runs) == 1
-    got = _settings(f)
-    assert got["extruder_colour"] == [*own, "#FFFFFF"] and got["thumbnails"] == "48x48/PNG, 300x300/PNG"
-
-
-def test_a_setting_of_ours_read_back_as_another_is_refused(tmp_path, slicer, capsys):
-    slicer.reads = {"curr_bed_type": (templates.default_bed_type(slicer.settings), "Cool Plate")}  # compose()'s
-    made, f = _convert(tmp_path, 40.0)
-    assert made == (0, 1) and not f.exists()
-    assert "reads curr_bed_type back as 'Cool Plate'" in capsys.readouterr().out
-
-
-def test_a_refusal_naming_no_carried_setting_is_a_refusal(tmp_path, slicer, capsys):
-    slicer.refuses = {"printable_height": slicer.settings["printable_height"]}
-    made, f = _convert(tmp_path, 40.0)
-    assert made == (0, 1) and not f.exists()
-    assert "won't load the Flashforge Creator 5 settings" in capsys.readouterr().out
-
-
-def test_an_orca_printer_that_fails_mid_write_leaves_no_partial_file(tmp_path, slicer, monkeypatch):
-    def broken(f, src, key):  # a bug in the checks, after the file is written beside its final name
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(check, "audit", broken)
-    src = bambu_project(tmp_path / "cube.3mf", plates=1)
-    assert orca.convert(src, "Cube", [KEY], tmp_path / "out") == (0, 1)
-    assert not list((tmp_path / "out" / "Cube").glob("*.3mf"))
-
-
-def test_an_automatic_brim_bambu_studio_leaves_out_is_no_brim_in_orcaslicer(tmp_path, slicer, monkeypatch, capsys):
-    # SoftMaw's K2 Plus file: OrcaSlicer 2.4.2 printed all 11 mm of the automatic brim Bambu Studio leaves
-    # out of a print with supports, as Snapmaker Orca did on the U1 (2026-11-24).
-    monkeypatch.setattr(autobrim, "brim_width", lambda *args, **kwargs: 11.0)
-    made, f = _convert(tmp_path, 40.0, brim_type="auto_brim", brim_width="5", enable_support="1")
-    assert made == (1, 0)
-    got = _settings(f)
-    assert got["brim_type"] == "no_brim" and "brim_type" in got["different_settings_to_system"][0].split(";")
-    assert "no brim: Bambu Studio's automatic brim" in capsys.readouterr().out
-
-
 @pytest.mark.parametrize("key", ["u1", KEY])
 def test_retarget_drops_old_slices_and_their_references(project, tmp_path, slicer, key):
     from builders import _rezip
@@ -325,3 +212,116 @@ def test_purge_for_dedicated_and_shared_nozzles():
     cfg["flush_multiplier"] = ["1", "0"]
     with pytest.raises(ValueError, match="shared nozzle 2"):
         purge.validate(cfg, tpl)
+
+
+@pytest.mark.parametrize("size, step", [(120.0, 0), (205.0, 1), (230.0, 2)])
+def test_a_tall_plate_gets_the_heaviest_tower_it_has_room_for(tmp_path, slicer, capsys, size, step):
+    assert _convert(tmp_path, size)[0] == (1, 0)
+    name, rules = tall.STEPS["orca"][step]
+    want = tall.settings(slicer.settings, rules)
+    got = _settings(tmp_path / "out" / "Tall" / f"Tall - {printers.PRINTERS[KEY].label}.3mf")
+    assert want and {k: got[k] for k in want} == want
+    assert all(got[k] == slicer.settings[k] for k in tall.settings(slicer.settings, tall.TOWER["orca"]) if k not in want)
+    assert set(want) <= set(got["different_settings_to_system"][0].split(";"))
+    assert len(slicer.runs) == 1  # read back once: placement's step is check 14's
+    assert f"over 100{', but' if step == 2 else ':'}" in (out := capsys.readouterr().out) and name in out
+    assert "heavier tower base has no room" not in out  # check 14's warning: the line above says it
+
+
+def test_a_tower_check_14_finds_room_for_is_rebuilt_at_that_step(tmp_path, slicer, capsys):
+    """An auto brim squeezed to 3 mm leaves placement room for the slower tower only; at the spot it got,
+    check 14 finds room for the brim and spacing on the printer's own ribs, and the file is made again so."""
+    slicer.template(prime_tower_brim_width="-1")
+    made, f = _convert(tmp_path, 216.0)
+    assert made == (1, 0)
+    assert len(slicer.runs) == 2  # the first file, then the one rebuilt at check 14's step
+    got = _settings(f)
+    want = tall.settings(slicer.settings, tall.STOCK_RIBS["orca"])
+    assert {k: got[k] for k in want} == want and got["prime_tower_brim_width"] == "10"  # not the squeezed 3
+    assert got["wipe_tower_extra_rib_length"] == slicer.settings["wipe_tower_extra_rib_length"]
+    out = capsys.readouterr().out
+    assert "over 100: heavier prime tower on the printer's own ribs" in out
+    assert "prime tower brim 3 mm" not in out
+
+
+def test_a_rebuilt_tower_keeps_its_own_brim_over_the_squeezed_one(tmp_path, slicer, monkeypatch, capsys):
+    """Placement squeezed the auto brim to 3 mm (slower tower only); where check 14 then finds room at that
+    spot for the printer's own ribs, the rebuilt file has that step's 10 mm brim, not the 3 (#16)."""
+    slicer.template(prime_tower_brim_width="-1")
+    owed = iter([1])  # check 14's verdict on the first file; the rebuilt one is kept
+    monkeypatch.setattr(check, "owed_step_of", lambda f, key: next(owed, None))
+    made, f = _convert(tmp_path, 222.0)
+    assert made == (1, 0) and len(slicer.runs) == 2
+    assert _settings(f)["prime_tower_brim_width"] == "10"
+    assert "prime tower brim 3 mm" not in capsys.readouterr().out
+
+
+def test_a_carried_value_the_slicer_wont_load_keeps_the_printers(tmp_path, slicer, capsys):
+    slicer.refuses = {"brim_width": "6"}
+    made, f = _convert(tmp_path, 40.0, brim_width="6", wall_loops="4")
+    assert made == (1, 0) and len(slicer.runs) == 2  # refused, then read back without it
+    got = _settings(f)
+    assert got["brim_width"] == slicer.settings["brim_width"] and got["wall_loops"] == "4"
+    assert "brim_width" not in got["different_settings_to_system"][0].split(";")
+    assert "kept the printer's own brim_width (OrcaSlicer won't take '6'" in capsys.readouterr().out
+
+
+def test_a_setting_that_isnt_carried_is_named(tmp_path, slicer, capsys):
+    """Not a setting of this slicer, or kept per nozzle: it used to vanish without a word."""
+    made, _f = _convert(tmp_path, 40.0, seam_slope_made_up="1", brim_width=["5", "6"])
+    assert made == (1, 0)
+    assert ("not carried: brim_width (kept per nozzle); seam_slope_made_up (not a setting of the printer's slicer)"
+            in capsys.readouterr().out)
+
+
+def test_a_carried_value_read_back_as_another_keeps_the_printers(tmp_path, slicer, capsys):
+    slicer.reads = {"wall_loops": ("4", "3")}
+    made, f = _convert(tmp_path, 40.0, wall_loops="4")
+    assert made == (1, 0) and _settings(f)["wall_loops"] == slicer.settings["wall_loops"]
+    assert "wall_loops (OrcaSlicer read '4' back as '3')" in capsys.readouterr().out
+
+
+def test_what_the_slicer_pads_or_respaces_is_written_as_it_reads_it(tmp_path, slicer):
+    slicer.template(thumbnails="48x48/PNG,300x300/PNG")
+    own = slicer.settings["extruder_colour"]
+    slicer.reads = {"extruder_colour": (own, [*own, "#FFFFFF"]),
+                    "thumbnails": ("48x48/PNG,300x300/PNG", "48x48/PNG, 300x300/PNG")}
+    made, f = _convert(tmp_path, 40.0)
+    assert made == (1, 0) and len(slicer.runs) == 1
+    got = _settings(f)
+    assert got["extruder_colour"] == [*own, "#FFFFFF"] and got["thumbnails"] == "48x48/PNG, 300x300/PNG"
+
+
+def test_a_setting_of_ours_read_back_as_another_is_refused(tmp_path, slicer, capsys):
+    slicer.reads = {"curr_bed_type": (templates.default_bed_type(slicer.settings), "Cool Plate")}  # compose()'s
+    made, f = _convert(tmp_path, 40.0)
+    assert made == (0, 1) and not f.exists()
+    assert "reads curr_bed_type back as 'Cool Plate'" in capsys.readouterr().out
+
+
+def test_a_refusal_naming_no_carried_setting_is_a_refusal(tmp_path, slicer, capsys):
+    slicer.refuses = {"printable_height": slicer.settings["printable_height"]}
+    made, f = _convert(tmp_path, 40.0)
+    assert made == (0, 1) and not f.exists()
+    assert "won't load the Flashforge Creator 5 settings" in capsys.readouterr().out
+
+
+def test_an_orca_printer_that_fails_mid_write_leaves_no_partial_file(tmp_path, slicer, monkeypatch):
+    def broken(f, src, key):  # a bug in the checks, after the file is written beside its final name
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(check, "audit", broken)
+    src = bambu_project(tmp_path / "cube.3mf", plates=1)
+    assert orca.convert(src, "Cube", [KEY], tmp_path / "out") == (0, 1)
+    assert not list((tmp_path / "out" / "Cube").glob("*.3mf"))
+
+
+def test_an_automatic_brim_bambu_studio_leaves_out_is_no_brim_in_orcaslicer(tmp_path, slicer, monkeypatch, capsys):
+    # SoftMaw's K2 Plus file: OrcaSlicer 2.4.2 printed all 11 mm of the automatic brim Bambu Studio leaves
+    # out of a print with supports, as Snapmaker Orca did on the U1 (2026-11-24).
+    monkeypatch.setattr(autobrim, "brim_width", lambda *args, **kwargs: 11.0)
+    made, f = _convert(tmp_path, 40.0, brim_type="auto_brim", brim_width="5", enable_support="1")
+    assert made == (1, 0)
+    got = _settings(f)
+    assert got["brim_type"] == "no_brim" and "brim_type" in got["different_settings_to_system"][0].split(";")
+    assert "no brim: Bambu Studio's automatic brim" in capsys.readouterr().out
