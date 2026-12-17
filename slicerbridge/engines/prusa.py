@@ -1554,7 +1554,7 @@ def convert_one(src: Source, printer_key: str, explicit: Optional[dict], slice_i
     current = set(names)
     for old in printer_files(OUT, src.display, printer_key, prefix, suffix):
         if old.name not in current:
-            withdraw(old, "the plate set changed")
+            withdraw(old, "the plate set changed", stale=True)
     return rows
 
 

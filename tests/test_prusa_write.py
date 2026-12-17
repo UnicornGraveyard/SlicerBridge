@@ -578,6 +578,9 @@ def test_rebuild_reconciles_only_our_previous_plate_set(tmp_path, profiles, old,
     for i, p in enumerate(extra):
         with zipfile.ZipFile(p, "w") as z:
             z.comment = printers.STAMP if i else b"someone else's"
+    foreign = folder / "partial - Cube - Prusa XL - Plate 9.3mf"
+    foreign.write_bytes(b"keep")
+    extra.append(foreign)
     assert prusa.convert(bambu_project(src, plates=new), "Cube", ["xl"], out) == (new, 0)
     expected = {folder / printers.out_name("Cube", "xl", plate=f" - Plate {n}" if new > 1 else "")
                 for n in range(1, new + 1)}

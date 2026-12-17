@@ -96,9 +96,12 @@ def land(tmp: Path, final: Path) -> None:
     unhide(final)
 
 
-def withdraw(final: Path, why: str) -> None:
+def withdraw(final: Path, why: str, *, stale: bool = False) -> None:
     """After a refusal or failure: no partial file left behind, and no earlier file of ours standing in."""
-    partial(final).unlink(missing_ok=True)
+    tmp = partial(final)
+    # A previous plate set can have a similarly named file we didn't stage.
+    if not stale or (tmp.is_file() and ours(tmp)):
+        tmp.unlink(missing_ok=True)
     if final.exists() and ours(final):
         final.unlink()
         print(f"       removed the earlier {final.name}: {why}")
