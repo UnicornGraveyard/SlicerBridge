@@ -52,3 +52,14 @@ def test_despeckle_over_mcp(tmp_path):
 
 def test_errors_come_back_as_text():
     assert "not a .3mf file" in call("inspect_model", {"model_path": "/nope/missing.3mf"})
+
+
+def test_mcp_wont_overwrite_an_input_that_was_an_output(project, tmp_path):
+    out = tmp_path / "out"
+    args = {"model_path": str(project), "printers": "u1", "name": "Cube", "out_dir": str(out)}
+    assert "[exit status 0" in call("convert_model", args)
+    src = next((out / "Cube").glob("*.3mf"))
+    before = src.read_bytes()
+    text = call("convert_model", {**args, "model_path": str(src)})
+    assert "[exit status 1" in text and "different" in text
+    assert src.read_bytes() == before

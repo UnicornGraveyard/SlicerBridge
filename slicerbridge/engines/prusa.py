@@ -53,9 +53,9 @@ from .._vendor.panda2prusa.writer import write_prusa_3mf
 from .. import tall
 from ..carry import ORCA_NAME, marked_changed, print_keys
 from ..errors import Refusal
-from ..output import land, partial, withdraw
+from ..output import land, partial, preflight, printer_files, protect_source, withdraw
 from ..printers import (BAMBU_TYPES, PRUSA_PRINTERS as PRINTERS, SLICERS, STAMP, PrusaPrinter as Printer, cache_dir,
-                        label_of, name_suffix, out_name, refused_settings, run_slicer)
+                        out_name, refused_settings, run_slicer)
 
 PROFILES = cache_dir() / "prusa-profiles"
 # PrusaSlicer runs against this private settings folder, never your own, so
@@ -1427,6 +1427,9 @@ def convert_one(src: Source, printer_key: str, explicit: Optional[dict], slice_i
     names = [out_name(src.display, printer_key, prefix, f" - Plate {plate.number}" if multi else "", suffix)
              for plate in src.plates]
 
+    for filename in names:
+        protect_source(src.path, OUT / filename)
+
     # Every decision first: nothing is written for a model that would be refused (and
     # convert() takes back an older file for it, so it doesn't stand in for this run).
     mapping = decide_mapping(src, printer, explicit)
@@ -1662,18 +1665,10 @@ def inspect(path: Path, keys: list[str]) -> list[str]:
     return lines
 
 
-def printer_files(folder: Path, name: str, key: str, prefix: str = "", suffix: str = "") -> list[Path]:
-    """The files out_name() names for `name` on printer `key` in `folder`, one per plate or one for
-    a single plate, finished or partial: what a refusal takes back, whatever the plates were."""
-    own = re.compile(re.escape(f"{prefix}{name} - {label_of(key)}") + r"( - Plate \d+)?"
-                     + re.escape(f"{name_suffix(suffix)}.3mf"))
-    names = {f.name.removeprefix("partial - ") for f in folder.glob("*.3mf")} if folder.is_dir() else set()
-    return [folder / n for n in sorted(names) if own.fullmatch(n)]
-
-
 def convert(path: Path, name: str, keys: list[str], out: Path, prefix: str = "", slice_it: bool = False,
             explicit: Optional[dict] = None, suffix: str = "") -> tuple[int, int]:
     """Write `name`'s files for each Prusa printer key into out/<name>/; returns (written, refused or failed)."""
+    preflight(path, out, name, keys, prefix, suffix)
     rows, refused = [], []
     for key in keys:
         # Read afresh for every printer: placing a plate moves the source's own build items.
