@@ -140,6 +140,18 @@ def test_a_carried_value_the_slicer_wont_load_keeps_the_printers(tmp_path, slice
     assert "kept the printer's own brim_width (OrcaSlicer won't take '6'" in capsys.readouterr().out
 
 
+def test_a_bambu_printers_skip_flush_isnt_carried_to_another_makers_printer(tmp_path, slicer, capsys):
+    """SB-26: on with exclude_object, OrcaSlicer 2.4.2 won't slice for a printer that isn't Bambu Lab's
+    ("Unknown label object id!"): the file passed every check and nobody could slice it."""
+    slicer.template(support_object_skip_flush="0", exclude_object="1")
+    made, f = _convert(tmp_path, 40.0, support_object_skip_flush="1", wall_loops="4")
+    got = _settings(f)
+    assert made == (1, 0) and got["support_object_skip_flush"] == "0" and got["wall_loops"] == "4"
+    assert "support_object_skip_flush" not in got["different_settings_to_system"][0].split(";")
+    assert "not carried: support_object_skip_flush (only a Bambu Lab printer skips an object's purge)" \
+        in capsys.readouterr().out
+
+
 def test_a_setting_that_isnt_carried_is_named(tmp_path, slicer, capsys):
     """Not a setting of this slicer, or kept per nozzle: it used to vanish without a word."""
     made, _f = _convert(tmp_path, 40.0, seam_slope_made_up="1", brim_width=["5", "6"])

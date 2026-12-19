@@ -1053,7 +1053,7 @@ def write(m: Model, key: str, slice_it: bool, out: Path, prefix: str = "", suffi
     if not application:
         raise Refusal(f"no Application stamp in the {key} template -- run slicerbridge templates --refresh")
 
-    carried, skipped = carry_print_settings(m.src_cfg, base)
+    carried, skipped = carry_print_settings(m.src_cfg, base, bambu_printer=printer.slicer == "bambu")
     brim_whole, brim_objects = False, set()
     if printer.slicer == "orca":
         # An automatic brim Bambu Studio leaves out, OrcaSlicer would print (brim.py).
