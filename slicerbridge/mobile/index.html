@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlicerBridge · H2D</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f4f6f5;color:#142a2c;font:16px/1.45 system-ui,sans-serif}
+main{max-width:32rem;margin:auto;padding:20px 16px 48px}header,nav{display:flex;align-items:center;justify-content:space-between}
+header{padding:0 0 18px;font-weight:750;letter-spacing:-.03em}header b{color:#08735f}
+section{padding:20px;border-radius:16px;background:white;box-shadow:0 1px 5px #10272112;margin-bottom:14px}
+h1{font-size:1.48rem;line-height:1.2;letter-spacing:-.04em;margin:0 0 12px}h2{font-size:1rem}
+label,p,details{display:block;margin:12px 0}small,summary,li{font-size:.88rem;color:#466063}
+input,button,select{font:inherit;border-radius:10px;padding:12px;min-height:46px;max-width:100%}
+input,select{width:100%;margin:6px 0;background:#f5f8f7;border:1px solid #bbcdca;color:inherit}
+button{background:#086550;color:white;border:0;width:100%;font-weight:650;cursor:pointer}
+button:disabled{opacity:.48;cursor:default}.secondary{background:#e9efed;color:#16443f;margin-top:9px}
+header button{width:auto;background:none;color:#086550;padding:4px;font-size:.9rem}
+#notice,#warning{color:#823a10;background:#fff0d6;padding:12px;border-radius:9px}
+#notice:empty,#warning:empty,[hidden]{display:none!important}
+#state{color:#08735f;font-size:.8rem;font-weight:750;text-transform:uppercase;letter-spacing:.08em}
+img{display:block;width:100%;max-height:232px;object-fit:contain;background:#edf2ef;border-radius:12px}
+strong{font-size:1.15rem;font-variant-numeric:tabular-nums}input[type=checkbox]{width:20px;min-height:20px;margin:0 8px 0 0;vertical-align:middle;accent-color:#086550}
+code,#note,#identity{overflow-wrap:anywhere}ol{padding-left:1.25rem}
+</style>
+<main>
+<header><span><b>▰</b> SlicerBridge</span><button id="exit" hidden>Sign out</button></header>
+<p role="alert" id="notice"></p>
+<section id="login">
+<h1>Connect to your queue</h1>
+<label>Reviewer token<input type="password" id="token" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<button id="enter">Connect</button>
+</section>
+<section id="upload" hidden>
+<h1>Prepare a plate</h1>
+<p>Bambu Lab H2D · 0.4 mm · Generic PLA<br><small>Textured PEI plate · Single material</small></p>
+<label>Model<input type="file" id="file" accept=".stl,.3mf"></label>
+<small>STL or single-mesh 3MF in millimeters, up to 12 MiB. Project settings are discarded.</small>
+<label>Profile<select id="profile"><option value="standard">0.16 mm Standard · As modeled</option><option value="fit">0.20 mm Fit · Rotate X +90°</option></select></label>
+<small id="settings"></small>
+<p><button id="submit">Upload and slice</button></p>
+<h2>Recent jobs</h2><div id="recent"></div>
+</section>
+<section id="job" hidden>
+<p id="state" role="status"></p><h1 id="title"></h1>
+<small id="identity"></small>
+<p id="note"></p>
+<div id="review" hidden>
+<img id="preview" alt="Plate preview from Bambu Studio">
+<p><strong id="estimate"></strong><br><span id="dimensions"></span></p>
+<p id="preset"></p>
+<p id="warning"></p>
+<details><summary>Check SHA-256 hashes</summary><p>Source<br><code id="source"></code></p><p>Package<br><code id="hash"></code></p></details>
+<div id="approval" hidden>
+<small id="expires"></small>
+<label><input id="agree" type="checkbox">I checked the plate preview, target and PLA profile.</label>
+<label id="bedLabel"><input id="bed" type="checkbox">The correct plate is installed and clear. PLA is loaded.</label>
+<button id="approve" disabled>Approve</button>
+</div></div>
+<button class="secondary" id="cancel">Cancel job</button>
+<button class="secondary" id="resolve" hidden>I checked the printer and resolved this job</button>
+<details><summary>Job history</summary><ol id="events"></ol></details>
+<button id="back" class="secondary">Back to queue</button>
+</section>
+</main>
+<script src="/mobile.js"></script>
+</html>
