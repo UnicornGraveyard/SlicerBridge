@@ -38,8 +38,8 @@ class Client:
         finally:
             conn.close()
 
-    def upload(self, model: bytes, kind: str, profile: str, key: str):
-        query = urlencode(dict(format=kind, printer="h2d", material="PLA", profile=profile))
+    def upload(self, model: bytes, kind: str, profile: str, key: str, printer="h2d"):
+        query = urlencode(dict(format=kind, printer=printer, material="PLA", profile=profile))
         return self.request("/jobs?" + query, model, key)
 
 
@@ -58,11 +58,11 @@ def mobile_mcp(client):
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True,
                                              openWorldHint=True))
-    def queue_model(model_base64: str, file_format: str, profile: str, idempotency_key: str) -> dict:
-        """Upload STL or core 3MF bytes for H2D PLA review. Use standard or fit (+90 X), reuse key on retries."""
+    def queue_model(model_base64: str, file_format: str, profile: str, idempotency_key: str, printer: str = "h2d") -> dict:
+        """Upload STL or core 3MF bytes for h2d or h3c PLA review. Use standard or fit (+90 X), reuse key on retries."""
         if len(model_base64) > 4 * MAX_MODEL // 3 or not re.fullmatch(r"[\w-]{12,128}", idempotency_key, re.ASCII):
             raise ValueError("Check model size and key")
-        result = client.upload(base64.b64decode(model_base64, validate=True), file_format, profile, idempotency_key)
+        result = client.upload(base64.b64decode(model_base64, validate=True), file_format, profile, idempotency_key, printer)
         return {"id": result["id"], "state": result["state"]}
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,

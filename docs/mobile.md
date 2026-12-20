@@ -1,4 +1,4 @@
-# Mobile queue for one H2D
+# Mobile queue for one H2D or H3C
 
 **Experimental. The built-in worker stops at file handoff.** A phone or the separate mobile MCP
 server can enqueue a model while the workstation is offline. Bambu Studio on the paired workstation
@@ -23,6 +23,10 @@ worker. Use a dedicated private directory per instance. Keep the alias stable. T
 worker, reconcile any outstanding submission, change the server's worker token and restart it.
 Tokens are bearer credentials. Anyone with a token can exercise its entire role on this single-owner
 queue. Use trusted clients and trusted model sources.
+
+For H3C, pass `--printer h3c --target bench-h3c` in place of `--target bench-h2d` on both commands.
+The phone reads the paired model automatically. MCP uploads must specify `printer="h3c"`.
+H2D remains the default. Keep separate databases for each printer.
 
 Run on the server with a persistent, user-private database path outside the checkout.
 
@@ -57,7 +61,7 @@ and avoid concurrent slicer CLI runs on that workstation.
    No multi-part assemblies, vendor project overrides, presliced jobs or multi-material mapping.
    Limits are 12 MiB uploaded, 24 MiB core XML and 240,000 triangles. Studio remains responsible
    for final plate fit. There is no scale-to-fit retry.
-3. Choose the process. Both use the H2D 0.4 mm profile, Generic PLA and textured PEI.
+3. Choose the process. Both use the paired printer’s 0.4 mm profile, Generic PLA and textured PEI.
    **Standard** keeps orientation and uses 0.16 mm Standard. **Fit** rotates +90° around X and
    uses 0.20 mm Standard, four walls, 30% infill, 5 mm outside brim and automatic normal supports.
    Use Fit only for models designed to print on that edge.
@@ -65,13 +69,13 @@ and avoid concurrent slicer CLI runs on that workstation.
    the new slice. It cannot show whether the actual bed is clear. Review the toolpaths and
    supports in Studio before printing. The details show SHA-256 of the source and exact package.
 5. **Approve file handoff** writes `<job-id>.gcode.3mf` on the workstation. Verify the file hash,
-   exact connected H2D, supported firmware, idle state, 0.4 mm nozzle and PLA mapping in the
+   exact connected printer, supported firmware, idle state, 0.4 mm nozzle and PLA mapping in the
    authenticated vendor app. Confirm the correct plate is installed and clear. Stop if the app
    cannot validate compatibility. Never edit the package to force acceptance.
 
 The optional `--connect` flag requests [Bambu Connect's interactive file import](https://blog.bambulab.com/firmware-update-introducing-new-authorization-control-system-2/)
 on macOS or Windows. Only enable it with the official app installed and its URL handler registered.
-The worker attempts the import only with a matching H2D model ID. Some Studio versions leave the
+The worker attempts the import only with a matching model ID (H2D O1D or H3C N10). Some Studio versions leave the
 ID blank, which forces manual handoff. The launcher has only been exercised with a test double.
 A successful URL launch proves neither printer selection nor printing. A launch error leaves the
 verified file in the output folder. Check the app before opening a second copy.
@@ -110,7 +114,7 @@ releasing a single grant. A lost response or expired lease during submission or 
 The shipped command has no direct driver. The `Printer` protocol in `worker.py` defines the local
 boundary for a future authorized integration. Tests inject a fake and check live preflight before
 and after approval, a single submission, job-specific status and lost acknowledgements. Before
-enabling a real driver, verify the supported authorization method and firmware on the intended H2D,
+enabling a real driver, verify the supported authorization method and firmware on the intended printer,
 bind the alias to that physical device, test busy and offline refusals, and witness one approved
 start and matching completion. Leave direct mode unavailable until those checks are possible.
 

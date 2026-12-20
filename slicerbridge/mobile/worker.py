@@ -16,7 +16,7 @@ from urllib.parse import urlencode, quote
 from .client import Client
 from .model import geometry, require
 from .queue import APPROVAL, LEASE, fingerprint
-from .slice import BED, prepare, sha
+from .slice import BED, MODEL_IDS, prepare, sha
 
 
 @dataclass(frozen=True)
@@ -53,14 +53,14 @@ def import_connect(path: Path):
 
 
 def cycle(client: Client, output: Path, target: str, *, connect=False, printer: Printer | None = None,
-          poll=3, slice_fn=prepare) -> bool:
+          poll=3, slice_fn=prepare, key="h2d") -> bool:
     """Claim at most one job. Losing the lease always unwinds this call."""
-    claim = client.request("/worker/claim", {"target": target})
+    claim = client.request("/worker/claim", {"target": target, "printer": key})
     if not claim:
         return False
     identifier, lease, spec = claim["id"], claim["lease"], claim["spec"]
     require(re.fullmatch("[0-9a-f]{32}", identifier) and re.fullmatch("[A-Za-z0-9_-]{1,40}", target))
-    require(spec["printer"] == "h2d" and spec["material"] == "PLA" and spec["target"] == target)
+    require(key in MODEL_IDS and spec["printer"] == key and spec["material"] == "PLA" and spec["target"] == target)
 
     def post(op, **fields):
         return client.request(f"/worker/{identifier}/{op}", dict(lease=lease, **fields))
@@ -69,13 +69,13 @@ def cycle(client: Client, output: Path, target: str, *, connect=False, printer: 
     try:
         model = base64.b64decode(claim["model"], validate=True)
         require(sha(model) == spec["source_sha256"])
-        stl, size = geometry(model, spec["kind"], spec["profile"] == "fit")
+        stl, size = geometry(model, spec["kind"], spec["profile"] == "fit", key)
     except Exception:
         post("failed", reason="invalid_model")
         return True
     post("slicing")
     with ThreadPoolExecutor(max_workers=1) as pool:
-        task = pool.submit(slice_fn, stl, spec["profile"])
+        task = pool.submit(slice_fn, stl, spec["profile"], key)
         while not wait([task], timeout=LEASE // 3).done:
             post("heartbeat")
         try:
@@ -87,11 +87,11 @@ def cycle(client: Client, output: Path, target: str, *, connect=False, printer: 
 
     mode = "manual"
     device = None
-    if review["model_id"] == "O1D":
+    if review["model_id"] == MODEL_IDS[key]:
         if printer is not None:
             try:
                 device = printer.probe()
-                require(device.firmware and device == Device(target, device.firmware, True, True, "H2D", "PLA", 0.4, BED))
+                require(device.firmware and device == Device(target, device.firmware, True, True, key.upper(), "PLA", 0.4, BED))
             except Exception:
                 post("failed", reason="printer_unavailable")
                 return True

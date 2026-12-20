@@ -75,7 +75,7 @@ def _three_mf(data):
         yield [vertices[i] for i in indices]
 
 
-def geometry(data: bytes, kind: str, rotate_x: bool) -> tuple[bytes, list[float]]:
+def geometry(data: bytes, kind: str, rotate_x: bool, printer="h2d") -> tuple[bytes, list[float]]:
     """Build a clean, millimetre binary STL. Preserve size even for the fit profile."""
     require(0 < len(data) <= MAX_MODEL and kind in ("stl", "3mf"))
     out = bytearray(84)
@@ -91,6 +91,7 @@ def geometry(data: bytes, kind: str, rotate_x: bool) -> tuple[bytes, list[float]
                 coords.append(v)
         out.extend(FACE.pack(0, 0, 0, *coords, 0))
     size = [b-a for a, b in zip(low, high)]
-    require(count >= 4 and all(0.01 < n <= limit for n, limit in zip(size, (350, 320, 325))))
+    width = {"h2d": 350, "h3c": 330}[printer]
+    require(count >= 4 and all(0.01 < n <= limit for n, limit in zip(size, (width, 320, 325))))
     struct.pack_into("<I", out, 80, count)
     return bytes(out), [round(n, 3) for n in size]

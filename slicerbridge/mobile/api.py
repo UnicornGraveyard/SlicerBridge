@@ -56,11 +56,14 @@ def app(queue: Queue, reviewer: str, worker: str, agent: str | None = None):
             check(role == "worker", "Worker only", 403)
             if not job:
                 claim = json.loads(await read(request, 256))
-                check(isinstance(claim, dict) and claim.get("target") == queue.target, "Wrong paired worker", 403)
+                check(isinstance(claim, dict) and claim.get("target") == queue.target and
+                      claim.get("printer", "h2d") == queue.printer, "Wrong paired worker", 403)
                 return await run_in_threadpool(queue.claim)
             check(op not in ("get", "approve", "cancel", "reconcile"), "Reviewer only", 403)
         else:
             check(role != "worker", "Client only", 403)
+            if request.url.path == "/target":
+                return dict(printer=queue.printer, target=queue.target)
             if request.method == "GET":
                 if job:
                     return await run_in_threadpool(queue.action, job)
@@ -90,7 +93,7 @@ def app(queue: Queue, reviewer: str, worker: str, agent: str | None = None):
 
     return Starlette(routes=[
         Route("/", page), Route("/mobile.js", page),
-        Route("/jobs", api, methods=["GET", "POST"]), Route("/jobs/{job}", api),
+        Route("/target", api), Route("/jobs", api, methods=["GET", "POST"]), Route("/jobs/{job}", api),
         Route("/jobs/{job}/{op}", api, methods=["POST"]),
         Route("/worker/claim", api, methods=["POST"]),
         Route("/worker/{job}/{op}", api, methods=["POST"]),

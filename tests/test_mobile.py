@@ -220,7 +220,8 @@ class FakePrinter:
         return next(self.states)
 
 
-def fake_slice(stl, profile):
+def fake_slice(stl, profile, key):
+    assert key == "h2d"
     assert geometry(stl, "stl", False)[1] == [10, 10, 20] and profile == "fit"
     return PACKAGE, SUMMARY.copy()
 
@@ -284,8 +285,8 @@ def test_worker(queue, tmp_path, case, monkeypatch):
 
 def test_agent_mcp_cannot_start_a_job(queue):
     class Agent:
-        def upload(self, model, kind, profile, key):
-            return queue.submit(key, model, kind, profile, "h2d", "PLA")
+        def upload(self, model, kind, profile, key, printer):
+            return queue.submit(key, model, kind, profile, printer, "PLA")
 
     mcp = mobile_mcp(Agent())
     tools = asyncio.run(mcp.list_tools())
@@ -299,7 +300,28 @@ def test_agent_mcp_cannot_start_a_job(queue):
 @pytest.mark.skipif(os.getenv("SLICERBRIDGE_SLICER_TESTS") != "1" or not printers.SLICERS["bambu"].installed,
                     reason="Needs installed Bambu Studio and SLICERBRIDGE_SLICER_TESTS=1")
 @pytest.mark.parametrize("profile", ["standard", "fit"])
-def test_real_h2d_package(profile):
-    data, review = prepare(geometry(model(), "3mf", profile == "fit")[0], profile)
+@pytest.mark.parametrize("printer", ["h2d", "h3c"])
+def test_real_mobile_package(profile, printer):
+    data, review = prepare(geometry(model(), "3mf", profile == "fit")[0], profile, printer)
     assert review["package_sha256"] == sha(data)
     assert review["grams"] > 0 and review["layers"] > 1
+
+
+def test_h3c_pairing_and_review(tmp_path):
+    q = Queue(tmp_path / "jobs", printer="h3c")
+    with pytest.raises(Rejected):
+        submit(q)
+    client = TestClient(app(q, REVIEWER, WORKER))
+    auth = {"Authorization": "Bearer " + REVIEWER}
+    assert client.get("/target", headers=auth).json() == {"printer": "h3c", "target": "bench-h3c"}
+    job = q.submit(KEY, b"model", "stl", "fit", "h3c", "PLA")["id"]
+    assert client.post("/worker/claim", json={"target": q.target, "printer": "h2d"},
+                       headers={"Authorization": "Bearer " + WORKER}).status_code == 403
+    lease = q.claim()["lease"]
+    for op in ("validating", "slicing"):
+        q.action(job, op, lease=lease)
+    review = dict(SUMMARY, mode="manual", target=q.target)
+    with pytest.raises(Rejected):
+        q.action(job, "review", lease=lease, review=review)
+    review["model_id"] = "N10"
+    assert q.action(job, "review", lease=lease, review=review)["state"] == "awaiting_approval"
