@@ -642,14 +642,17 @@ def audit(f: Path, src: Path | None, key: str) -> tuple[list[str], list[str], li
     if pal and not [c for c in pal if rgba(c) not in WHITE]:
         problems.append("WHITE-BLOB: every filament is white -- the ColorStacking is gone")
     # 2. printer
-    if (cfg.get("printer_settings_id"), cfg.get("print_settings_id")) != (printer.machine, printer.process):
+    # Under the table's name or the one the installed slicer renamed it to (OrcaSlicer 2.5 renamed many).
+    now = templates_build.names(key)
+    if (cfg.get("printer_settings_id"), cfg.get("print_settings_id")) not in (
+            (printer.machine, printer.process), (now["machine"], now["process"])):
         problems.append(f"printer/print presets are {cfg.get('printer_settings_id')!r} / "
                         f"{cfg.get('print_settings_id')!r}, not {printer.machine!r} / {printer.process!r}")
     # 3. colors and their presets
     if not 0 < k <= printer.tools:
         problems.append(f"{k} filaments -- the {printer.label} takes 1 to {printer.tools}")
     for i, (t, sid) in enumerate(zip(cfg.get("filament_type", []), cfg.get("filament_settings_id", [])), start=1):
-        if printer.filaments.get(t) != sid:
+        if sid not in (printer.filaments.get(t), now["filaments"].get(t)) or t not in printer.filaments:
             problems.append(f"filament {i} is {t} on preset {sid!r}, not the {printer.label}'s {t} preset")
     # 4. paint, or parts in their own filaments
     parts = u1.part_filaments(ms)

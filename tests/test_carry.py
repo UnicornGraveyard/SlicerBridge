@@ -3,6 +3,7 @@ import json
 import zipfile
 from types import SimpleNamespace
 
+import pytest
 from builders import bambu_project
 from slicerbridge.carry import carry_print_settings, print_keys, shapes_the_print, skipped_note
 from slicerbridge.engines import prusa
@@ -167,3 +168,32 @@ def test_prusa_takes_the_infill_anchor_bambu_studio_names_apart(tmp_path):
     path = bambu_project(tmp_path / "anchored.3mf", extra_settings={"sparse_infill_anchor_max": "5"})
     settings = prusa.load_source("anchored", "Anchored", path).print_settings
     assert settings.get("infill_anchor_max") == "5" and "sparse_infill_anchor_max" not in settings
+
+
+# OrcaSlicer 2.5.3 no longer keeps one setting compose() writes for the slicers that do.
+
+def _settled(monkeypatch, written, base, reads, carried=None):
+    """settle(), with OrcaSlicer's read-backs given in turn: [(settings it reads back, load errors)]."""
+    from slicerbridge.engines import orca
+    turns = iter(reads)
+    monkeypatch.setattr(orca, "read_back", lambda key, settings: next(turns))
+    return orca.settle("k2plus", written, carried or {}, base)
+
+
+def test_a_setting_the_template_has_that_reads_back_changed_is_still_refused(monkeypatch):
+    from slicerbridge.errors import Refusal
+    base = {"layer_height": "0.2", "different_settings_to_system": [""]}
+    with pytest.raises(Refusal, match="reads layer_height back as '0.3', written '0.2'"):
+        _settled(monkeypatch, dict(base), base, [({**base, "layer_height": "0.3"}, [])])
+    with pytest.raises(Refusal, match="reads layer_height back as None"):
+        _settled(monkeypatch, dict(base), base, [({"different_settings_to_system": [""]}, [])])
+
+
+def test_nozzle_stats_new_is_left_out_for_a_slicer_that_doesnt_keep_it(monkeypatch):
+    """Bambu Studio and OrcaSlicer 2.4.2 read it back; OrcaSlicer 2.5.3 saves extruder_nozzle_stats alone."""
+    base = {"extruder_nozzle_stats": [], "different_settings_to_system": [""]}
+    written = {**base, "extruder_nozzle_stats": ["Standard#1"], "extruder_nozzle_stats_new": ["Standard#1"]}
+    kept, _ = _settled(monkeypatch, dict(written), base, [(dict(written), [])])
+    assert kept["extruder_nozzle_stats_new"] == ["Standard#1"]
+    left_out, _ = _settled(monkeypatch, dict(written), base, [({**base, "extruder_nozzle_stats": ["Standard#1"]}, [])])
+    assert "extruder_nozzle_stats_new" not in left_out and left_out["extruder_nozzle_stats"] == ["Standard#1"]
