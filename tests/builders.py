@@ -36,8 +36,10 @@ def bambu_project(path: Path, *, palette=("#161616", "#CBC6B8", "#DE4343", "#5B6
                   types=None, plates: int = 2, size: float = 40.0, extruder: int = 1,
                   paint: dict | None = None, bed: float = 256.0, extra_settings: dict | None = None,
                   application: str = "BambuStudio-02.08.02.61", client_version: str | None = "02.08.02.61",
-                  parts: list | None = None) -> Path:
+                  parts: list | None = None, painted_plates: set | None = None) -> Path:
     """Write a project: one cube per plate, on filament `extruder`, its faces painted per `paint`.
+
+    `painted_plates`: only these plates' objects (0 is the first) are painted; the rest are plain.
 
     `parts`: instead, each plate's object is a row of cubes, one part each, [(filament, {setting: value})]
     -- a TPU band as its own part, say -- unpainted unless `paint` says otherwise (the first part's faces).
@@ -59,7 +61,9 @@ def bambu_project(path: Path, *, palette=("#161616", "#CBC6B8", "#DE4343", "#5B6
     for i in range(plates * k):
         vx = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in verts)
         tris = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"' + (f' paint_color="{leaf(paint[n])}"'
-                                                                   if n in paint and i % k == 0 else "")
+                                                                   if n in paint and i % k == 0
+                                                                   and (painted_plates is None or i // k in painted_plates)
+                                                                   else "")
                        + "/>" for n, (a, b, c) in enumerate(faces))
         meshes.append(f'<object id="{i + 1}" type="model"><mesh><vertices>{vx}</vertices>'
                       f'<triangles>{tris}</triangles></mesh></object>')

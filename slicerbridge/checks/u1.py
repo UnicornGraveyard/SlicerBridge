@@ -110,6 +110,7 @@ VERTEX_OR_OBJECT = re.compile(rb'<object\b[^>]*?\bid="(\d+)"|<vertex x="([^"]+)"
 
 PAINT = re.compile(rb' paint_color="([0-9A-Fa-f]*)"')
 EXTRUDER = re.compile(r'key="extruder" value="(\d+)"')
+OBJECT_TRIANGLE_OR_PAINT = re.compile(rb'<object\b[^>]*?\bid="(\d+)"|<triangle\b| paint_color="([0-9A-Fa-f]*)"')
 ANY_FILAMENT = re.compile(r'key="(?:extruder|[a-z_]+_filament)" value="(\d+)"')
 
 
@@ -279,6 +280,85 @@ def part_filaments(ms: str) -> list[int]:
 
 def model_settings(z: zipfile.ZipFile) -> str:
     return z.read("Metadata/model_settings.config").decode()
+
+
+def plate_filaments(z: zipfile.ZipFile) -> dict[int, set[int]]:
+    """{plate number: the filaments its own objects print in}.
+
+    A project's filaments aren't each plate's: a painted mask on plate 1 and a plain part on
+    plate 2 make a 3-filament project whose second plate prints in one, with no tool change to
+    find in its G-code. A plate's filaments are each printed part's own (its object's where
+    the part names none) wherever a face is unpainted, every filament painted onto a face, and
+    a modifier part's where it names another: inside its volume the model prints in that.
+    """
+    def own(node, default: int) -> int:
+        for m in node.findall("metadata"):
+            if m.get("key") == "extruder" and (m.get("value") or "").isdigit() and int(m.get("value")):
+                return int(m.get("value"))
+        return default
+
+    ms = ET.fromstring(model_settings(z))
+    objects = {}
+    for o in ms.findall("object"):
+        base = own(o, 1)
+        objects[o.get("id")] = (base, {p.get("id"): (p.get("subtype", "normal_part"), own(p, base))
+                                       for p in o.findall("part")})
+    root = ET.fromstring(z.read("3D/3dmodel.model"))
+    comps = {}
+    for o in root.iter(CORE + "object"):
+        cs = [(c.get(P_PATH, "/3D/3dmodel.model").lstrip("/"), c.get("objectid")) for c in o.iter(CORE + "component")]
+        if o.find(CORE + "mesh") is not None:
+            cs.append(("3D/3dmodel.model", o.get("id")))
+        comps[o.get("id")] = cs
+
+    out: dict[int, set[int]] = {}
+    want: dict = {}  # (model file, mesh id) -> [(plate number, the filament of its unpainted faces)]
+    for count, p in enumerate(ms.findall("plate"), start=1):
+        meta = {m.get("key"): m.get("value") for m in p.findall("metadata")}
+        number = int(meta.get("plater_id", count))
+        out[number] = set()
+        for oid in (m.get("value") for inst in p.findall("model_instance")
+                    for m in inst.findall("metadata") if m.get("key") == "object_id"):
+            base, parts = objects.get(oid, (1, {}))
+            for path, mesh_id in comps.get(oid, []):
+                subtype, filament = parts.get(mesh_id, ("normal_part", base))
+                if subtype == "normal_part":
+                    want.setdefault((path, mesh_id), []).append((number, filament))
+                elif subtype == "modifier_part" and filament != base:
+                    out[number].add(filament)
+
+    for path in sorted({p for p, _ in want}):
+        meshes: dict = {}  # mesh id -> [faces, painted faces, {paint strings}]
+        with z.open(path) as f:
+            cur, tail = None, b""
+            while True:
+                chunk = f.read(8_000_000)
+                buf = tail + chunk
+                cut = buf.rfind(b"/>") if chunk else len(buf)  # whole elements only; the rest waits
+                if cut < 0:
+                    tail = buf
+                    continue
+                for m in OBJECT_TRIANGLE_OR_PAINT.finditer(buf, 0, cut):
+                    if m.group(1) is not None:
+                        mesh_id = m.group(1).decode()
+                        cur = meshes.setdefault(mesh_id, [0, 0, set()]) if (path, mesh_id) in want else None
+                    elif cur is None:
+                        continue
+                    elif m.group(2) is None:
+                        cur[0] += 1
+                    else:
+                        cur[1] += 1
+                        cur[2].add(m.group(2))
+                tail = buf[cut:]
+                if not chunk:
+                    break
+        for mesh_id, (faces, painted, codes) in meshes.items():
+            states = {0} if faces > painted or not faces else set()
+            for code in codes:
+                states |= set(paint_leaves(code)) if code else {0}
+            for number, filament in want[(path, mesh_id)]:
+                out[number] |= {filament if s == 0 else s for s in states}
+    return out
 
 
 def _tf(text: str | None) -> tuple:
