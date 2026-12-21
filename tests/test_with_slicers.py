@@ -34,6 +34,22 @@ def test_orca_family_converts_and_slices(project, tmp_path, key):
     assert orca.convert(project, "Cube", [key], tmp_path / "out", slice_it=True) == (1, 0)
 
 
+# A Bambu Lab printer's skip flush, on in the project (a P2S's default): OrcaSlicer 2.4.2 won't slice it for
+# another maker's printer whose profile has exclude_object on, like the K2 Pro's (SB-26). The P2S keeps it.
+@pytest.mark.parametrize("key", ["k2pro", "p2s"])
+def test_a_project_with_skip_flush_on_converts_and_slices(tmp_path, key):
+    import json
+    import zipfile
+    need(printers.PRINTERS[key].slicer)
+    from builders import bambu_project
+    from slicerbridge.engines import orca
+    src = bambu_project(tmp_path / "skip.3mf", extra_settings={"support_object_skip_flush": "1"})
+    assert orca.convert(src, "Skip", [key], tmp_path / "out", slice_it=True) == (1, 0)
+    with zipfile.ZipFile(tmp_path / "out" / "Skip" / f"Skip - {printers.PRINTERS[key].label}.3mf") as z:
+        got = json.loads(z.read("Metadata/project_settings.config"))
+    assert got["exclude_object"] == "1" and got["support_object_skip_flush"] == ("1" if key == "p2s" else "0")
+
+
 # One AMS printer, and one with two nozzles, one of which reaches only part of the bed.
 @pytest.mark.parametrize("key", ["a1", "x2d"])
 def test_bambu_converts_and_slices(project, tmp_path, key):

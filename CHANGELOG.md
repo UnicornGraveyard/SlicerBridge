@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A Bambu Lab printer's `support_object_skip_flush` stays off the other makers' printers. Bambu Studio turns it
+  on for some printers (a P2S project has it on), and it was carried to every OrcaSlicer printer. OrcaSlicer
+  2.4.2 has the setting for all of them but keeps the object labels it needs for Bambu Lab printers only, so on
+  a printer whose profile has `exclude_object` on it wouldn't slice: "Unknown label object id!". Nine of a P2S
+  project's twelve OrcaSlicer files (Creality K2 Pro and Hi, Elegoo Centauri Carbon, Anycubic Kobra S1 and
+  Kobra X, QIDI Q2, Q2C and Plus4, WonderMaker ZR Ultra S) passed every check and couldn't be sliced. Those
+  printers keep their own value now, and the output names the setting under "not carried". Bambu Lab printers
+  get the project's value as before. Files written before this need converting again.
+
 ## 0.6.0 (2026-12-05)
 
 - A Snapmaker U1 file names its filaments as Snapmaker Orca 2.4.2 does. 2.4.2 gave every U1 filament preset its

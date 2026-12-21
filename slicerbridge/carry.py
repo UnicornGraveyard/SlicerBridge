@@ -27,6 +27,12 @@ PRINTER_TUNED = re.compile(r"(_speed|_acceleration|_jerk|_line_width|_filament)$
 # timelapse moves a Bambu camera wants), and filament numbers, handled apart.
 NEVER_CARRY = re.compile(r"^(prime_tower_|wipe_tower_|flush_volumes_|flush_multiplier$|timelapse_|"
                          r"enable_prime_tower$|.*_filament$)")
+# A Bambu Lab printer's own: it skips the purge of an object the person cancels mid-print.
+# OrcaSlicer 2.4.2 has the setting for every printer but keeps the object labels it needs
+# for Bambu Lab's only, so on for another maker's printer whose profile has exclude_object
+# on, it won't slice ("Unknown label object id!"). A P2S project had it on: nine of its
+# twelve OrcaSlicer files passed every check and couldn't be sliced (SB-26, 2026-12-19).
+BAMBU_PRINTERS_ONLY = {"support_object_skip_flush": "only a Bambu Lab printer skips an object's purge"}
 # One setting under two names: Bambu Studio's, and OrcaSlicer's (its forks' too, and the
 # one the prusa engine translates). Carried under whichever the printer's slicer has:
 # by name alone, SoftMaw's 5 mm infill anchor reached only the Bambu printers, and every
@@ -59,12 +65,14 @@ def skipped_note(skipped: dict) -> str:
     return "; ".join(f"{', '.join(keys)} ({why})" for why, keys in by_why.items())
 
 
-def carry_print_settings(src_cfg: dict, base: dict) -> tuple[dict, dict]:
+def carry_print_settings(src_cfg: dict, base: dict, *, bambu_printer: bool = True) -> tuple[dict, dict]:
     """({key: the source's value} to carry onto `base`, {key: why not}) for the print settings the designer chose.
 
     `base` is the target's own settings, in the same Bambu project format: a value it
     already has isn't carried, and one it keeps another way is skipped, with why. A
     setting the target's slicer names differently (OTHER_NAME) is carried under its name.
+    One that only a Bambu Lab printer acts on (BAMBU_PRINTERS_ONLY) stays the printer's own
+    on any other: `bambu_printer` says which the target is.
     """
     carried, skipped = {}, {}
     for k in print_keys(src_cfg):
@@ -77,5 +85,8 @@ def carry_print_settings(src_cfg: dict, base: dict) -> tuple[dict, dict]:
         elif type(v) is not type(base[to]) or (isinstance(v, list) and len(v) != len(base[to])):
             skipped[k] = f"Bambu Studio keeps it per nozzle ({v})"
         elif v != base[to]:
-            carried[to] = v
+            if to in BAMBU_PRINTERS_ONLY and not bambu_printer:
+                skipped[k] = BAMBU_PRINTERS_ONLY[to]
+            else:
+                carried[to] = v
     return carried, skipped

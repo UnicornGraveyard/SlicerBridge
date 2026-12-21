@@ -66,6 +66,15 @@ def test_a_value_the_printer_already_has_or_keeps_per_nozzle_isnt_carried():
     assert carried == {} and set(skipped) == {"brim_width"}
 
 
+def test_a_bambu_printers_skip_flush_is_carried_to_bambu_printers_only():
+    src, base = {"support_object_skip_flush": "1"}, {"support_object_skip_flush": "0"}
+    assert carry_print_settings(src, base) == ({"support_object_skip_flush": "1"}, {})
+    carried, skipped = carry_print_settings(src, base, bambu_printer=False)
+    assert carried == {} and skipped == {"support_object_skip_flush": "only a Bambu Lab printer skips an object's purge"}
+    # Off already, or not a setting of the slicer at all: nothing to say.
+    assert carry_print_settings({"support_object_skip_flush": "0"}, base, bambu_printer=False) == ({}, {})
+
+
 def test_prusa_takes_what_it_can_translate_and_reports_only_what_was_marked():
     src = {**DESIGNER, "wall_direction": "auto", "seam_slope_conditional": "1",
            "different_settings_to_system": ["seam_slope_conditional", ""]}
