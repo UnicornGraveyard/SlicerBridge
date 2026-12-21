@@ -122,3 +122,35 @@ def test_prusa_printers_print_each_type_on_its_own_preset(tmp_path, key):
         own = _own_composition(prusa, key, tools, tmp_path / f"{name}-own.ini")
         mine = prusa.composed_profile(key, tools).values
         assert {k for k in set(own) | set(mine) if own.get(k) != mine.get(k)} == set(), types
+
+
+def test_h2c_directional_matrix_round_trip(tmp_path):
+    """Bambu Studio must read both asymmetric blocks back after palette compaction."""
+    need("bambu")
+    from builders import bambu_project
+    from slicerbridge import templates
+    from slicerbridge.checks import orca as check
+    from slicerbridge.engines import orca
+    base = templates.load("h2c")[1]["PLA"]
+    settings = {k: base[k] for k in ("printer_settings_id", "nozzle_diameter", "nozzle_volume_type")}
+    settings["flush_volumes_matrix"] = [
+        str(0 if i == j else 100 * b + 10 * i + j) for b in (1, 2) for i in range(5) for j in range(5)]
+    project = bambu_project(tmp_path / "tri.3mf", plates=1, extra_settings=settings)
+    assert orca.convert(project, "Tri", ["h2c"], tmp_path / "out", slice_it=True) == (1, 0)
+    output = next((tmp_path / "out" / "Tri").glob("*.3mf"))
+    assert not check.audit(output, project, "h2c")[1]
+
+
+def test_u1_reslices_a_project_with_obsolete_plate_data(tmp_path):
+    need("snapmaker")
+    from builders import _rezip, bambu_project
+    from slicerbridge.engines import u1
+    from slicerbridge import slice_data
+    import zipfile
+    src = bambu_project(tmp_path / "old.3mf")
+    _rezip(src, {"Metadata/plate_1.gcode": b"obsolete", "Metadata/plate_2.gcode.md5": b"obsolete"})
+    before = src.read_bytes()
+    assert u1.convert(src, "Test", ["u1"], tmp_path / "out", slice_it=True) == (1, 0)
+    with zipfile.ZipFile(next((tmp_path / "out" / "Test").glob("*.3mf"))) as z:
+        assert not slice_data.leftovers(z)
+    assert src.read_bytes() == before

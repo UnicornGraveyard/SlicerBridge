@@ -52,7 +52,7 @@ And on its own, whatever the source:
      or leave the bed), the same on the file's own ribs is required; where that
      can't fit either, only the slower tower, with a ⚠.
 
-Standard library only: the paint decoder here is written from the format, not
+The paint decoder here is written from the format, not
 borrowed from Panda2Prusa, so the conversion engine isn't checking itself.
 """
 from __future__ import annotations
@@ -63,7 +63,12 @@ import re
 import zipfile
 import xml.etree.ElementTree as ET
 from collections import Counter
+from functools import lru_cache
+from itertools import zip_longest
+from xml.parsers import expat
 from pathlib import Path
+
+from .. import slice_data
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "u1"  # bl2u1's U1 templates (GPLv3)
 APPLICATION = re.compile(r'<metadata name="Application">([^<]*)</metadata>')
@@ -226,37 +231,86 @@ def paint_codes(z: zipfile.ZipFile) -> Counter:
     return codes
 
 
-def paint_leaves(code: bytes) -> Counter:
-    """Count the leaf states of one TriangleSelector paint string.
-
-    Bits are read from the END of the hex string, LSB first in each nibble --
-    which is int(code, 16) read from bit 0 up:
-
-        node := split:2 ( state:2 [ext:4 if state == 3 -> state = ext + 3]
-                        | side:2 node * (split + 1) )
-    """
-    v = int(code, 16)
-    nbits = 4 * len(code)
-    pos, todo, out = 0, 1, Counter()
+def paint_nodes(code: bytes):
+    """TriangleSelector nibbles in traversal order. Negative values retain each split and its side."""
+    todo = 1
+    digits = reversed(code)
     while todo:
-        todo -= 1
-        if pos + 2 > nbits:
+        digit = next(digits, None)
+        if digit is None:
             raise ValueError(f"truncated paint string {code[:40]!r}")
-        split = (v >> pos) & 3
-        pos += 2
-        if split == 0:
-            state = (v >> pos) & 3
-            pos += 2
-            if state == 3:
-                state = ((v >> pos) & 15) + 3
-                pos += 4
-            out[state] += 1
+        node = int(chr(digit), 16)
+        split = node & 3
+        if split:
+            todo += split
+            yield -node
         else:
-            pos += 2  # special side
-            todo += split + 1
-    if nbits - pos >= 4 and v >> pos:
+            todo -= 1
+            state = node >> 2
+            if state == 3:
+                ext = next(digits, None)
+                if ext is None:
+                    raise ValueError(f"truncated paint string {code[:40]!r}")
+                state += int(chr(ext), 16)
+            yield state
+    if any(d != ord("0") for d in digits):
         raise ValueError(f"data after the root node in paint string {code[:40]!r}")
-    return out
+
+
+def paint_leaves(code: bytes) -> Counter:
+    return Counter(state for state in paint_nodes(code) if state >= 0)
+
+
+def _faces(stream):
+    """Scan one mesh file in bounded chunks. Build transforms and component instances don't change face order."""
+    parser = expat.ParserCreate(namespace_separator="}")
+    batch = []
+    obj, index = None, 0
+
+    def start(tag, attrs):
+        nonlocal obj, index
+        tag = tag.rsplit("}", 1)[-1]
+        if tag == "object":
+            obj, index = attrs["id"], 0
+        elif tag == "triangle":
+            index += 1
+            batch.append((obj, index, attrs["v1"], attrs["v2"], attrs["v3"],
+                          attrs.get("paint_color", "").encode() or b"0"))
+
+    parser.StartElementHandler = start
+    while chunk := stream.read(65536):
+        parser.Parse(chunk, False)
+        yield from batch
+        batch.clear()
+    parser.Parse(b"", True)
+
+
+def paint_problem(src: Path, output: Path, mapping: dict) -> str | None:
+    """Compare corresponding triangle trees independently of the writer, including the order of child regions."""
+    @lru_cache(maxsize=4096)
+    def match(before, after):
+        want = (mapping.get(s, s) for s in paint_nodes(before))
+        return all(a == b for a, b in zip_longest(want, paint_nodes(after)))
+
+    def models(z):
+        return sorted(n for n in z.namelist() if n.lower().endswith(".model"))
+
+    with zipfile.ZipFile(src) as original, zipfile.ZipFile(output) as written:
+        names = models(original)
+        if names != models(written) or len(names) != len(set(names)):
+            return "cannot verify paint positions: mesh files differ or repeat"
+        for name in names:
+            with original.open(name) as a, written.open(name) as b:
+                for left, right in zip_longest(_faces(a), _faces(b)):
+                    obj, idx = (left or right)[:2]
+                    where = f"{name}, object {obj}, triangle {idx}"
+                    if not left or not right or left[:-1] != right[:-1]:
+                        return f"cannot verify paint positions at {where}: faces differ"
+                    if left[-1] == right[-1] == b"0":
+                        continue
+                    if not match(left[-1], right[-1]):
+                        return f"paint differs from the mapped source at {where}"
+    return None
 
 
 def histogram(codes: Counter) -> Counter:
@@ -463,6 +517,7 @@ def audit(f: Path, src: Path | None) -> tuple[list[str], list[str]]:
         ms = model_settings(z)
         si = ET.fromstring(z.read("Metadata/slice_info.config").decode())
         si_fils = si.findall(".//filament")
+        leftovers = slice_data.leftovers(z)
     painted = sum(codes.values())
 
     problems: list[str] = []
@@ -472,6 +527,9 @@ def audit(f: Path, src: Path | None) -> tuple[list[str], list[str]]:
         f"slice_info: {len(si_fils)} filament entries",
         f"paint_color attrs: {painted:,}",
     ]
+
+    if leftovers:
+        problems.append(f"previous slice data still inside: {leftovers}")
 
     # 1. the white-blob bug
     real = [c for c in pal if c not in WHITE]
@@ -620,6 +678,8 @@ def audit(f: Path, src: Path | None) -> tuple[list[str], list[str]]:
                 if want_hist.get(s, 0) != hist.get(s, 0)}
         problems.append(f"paint leaves per extruder don't match the source after mapping "
                         f"(extruder: want, got) {dict(sorted(diff.items()))} — colors are on the wrong extruders")
+    elif painted and (why := paint_problem(src, f, mapping)):
+        problems.append(why)
     return info, problems
 
 
