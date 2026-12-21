@@ -11,6 +11,12 @@ Retarget multicolor slicer projects to supported printers and verify the result.
 - **Jira.** Project SB.
 - **Notion.** Open [the SlicerBridge epic (SB-1)](https://ianmacdowell13.atlassian.net/browse/SB-1) and follow its project context link to **SlicerBridge | Project context**. Read any task-specific brief linked from your Jira issue.
 
+## SlicerBridge acceptance checks
+
+- **Painted color cleanup.** Distinguish `despeckle` (recolors mesh triangles in a new file) from a slicer's per-layer cleanup. Slice with and without cleanup at the intended print size, keeping other settings identical. Compare the same layers in preview for stray lines and lost fine details. Island counts alone cannot show either result.
+- **Printer connectivity.** Verify the exact device in the application that will send the job. A matching project preset, a recent file or visibility in Bambu Handy does not establish a live desktop connection. Check idle state, nozzle and material mapping on the target before dispatch.
+- **Hardware acceptance.** Report slicing, approval, submission, observed start and completion separately for each printer. Follow [the mobile workflow](docs/mobile.md) for approval of the exact package and target. Match job status to the submitted job. Simulated runs and results on an H2D cannot establish H3C hardware acceptance. If submission is uncertain, reconcile on the printer before any retry.
+
 ## Portfolio engineering workflow
 
 Maintainers record the adopted standards version and commit in [engineering-standards.lock](docs/engineering-standards.lock). Update the pin and any affected guidance together in a reviewed PR. Verify the release commit against the Jira release record before changing the pin.
