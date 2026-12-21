@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SlicerBridge · H2D</title>
+<title>SlicerBridge · Plate review</title>
 <style>
 *{box-sizing:border-box} body{margin:0;background:#f4f6f5;color:#142a2c;font:16px/1.45 system-ui,sans-serif}
 main{max-width:32rem;margin:auto;padding:20px 16px 48px}header,nav{display:flex;align-items:center;justify-content:space-between}
@@ -32,7 +32,7 @@ code,#note,#identity{overflow-wrap:anywhere}ol{padding-left:1.25rem}
 </section>
 <section id="upload" hidden>
 <h1>Prepare a plate</h1>
-<p>Bambu Lab H2D · 0.4 mm · Generic PLA<br><small>Textured PEI plate · Single material</small></p>
+<p>Bambu Lab <span id="machine"></span> · 0.4 mm · Generic PLA<br><small>Textured PEI plate · Single material</small></p>
 <label>Model<input type="file" id="file" accept=".stl,.3mf"></label>
 <small>STL or single-mesh 3MF in millimeters, up to 12 MiB. Project settings are discarded.</small>
 <label>Profile<select id="profile"><option value="standard">0.16 mm Standard · As modeled</option><option value="fit">0.20 mm Fit · Rotate X +90°</option></select></label>

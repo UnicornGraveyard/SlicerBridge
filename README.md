@@ -39,9 +39,9 @@ OrcaSlicer-family and U1 printers can go back in, for yet another printer. Every
 
 ### Experimental mobile queue
 
-[Prepare a single PLA plate for an H2D from a phone or agent](docs/mobile.md).
+[Prepare a single PLA plate for an H2D or H3C from a phone or agent](docs/mobile.md).
 This opt-in service needs a private server and a local Bambu Studio worker. Approval releases a
-verified package for manual printing. Direct H2D submission remains unverified. The normal CLI,
+verified package for manual printing. Direct printer submission remains unverified. The normal CLI,
 plugin and local MCP server keep their existing offline behavior.
 
 ## What goes in

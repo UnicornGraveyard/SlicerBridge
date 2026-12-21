@@ -11,7 +11,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .model import MAX_MODEL
-from .slice import PROFILES, sha
+from .slice import MODEL_IDS, PROFILES, sha
 
 LEASE = 60
 REVIEW = 15 * 60
@@ -46,7 +46,11 @@ def public(job):
 
 
 class Queue:
-    def __init__(self, database: Path, clock=time.time, *, target="bench-h2d"):
+    def __init__(self, database: Path, clock=time.time, *, target=None, printer="h2d"):
+        check(printer in MODEL_IDS, "Unknown printer")
+        self.printer = printer
+        if target is None:
+            target = "bench-" + printer
         check(re.fullmatch("[A-Za-z0-9_-]{1,40}", target), "Invalid target alias")
         self.target = target
         self.database, self.clock = database, clock
@@ -93,7 +97,7 @@ class Queue:
     def submit(self, key, model, kind, profile, printer, material):
         check(isinstance(key, str) and re.fullmatch(r"[\w-]{12,128}", key))
         check(0 < len(model) <= MAX_MODEL and kind in ("stl", "3mf"))
-        check(profile in PROFILES and printer == "h2d" and material == "PLA", "Unsupported print target")
+        check(profile in PROFILES and printer == self.printer and material == "PLA", "Unsupported print target")
         spec = dict(source_sha256=sha(model), kind=kind, printer=printer, target=self.target,
                     material=material, profile=profile)
         with self.transaction() as (db, now):
@@ -126,7 +130,7 @@ class Queue:
             if not row:
                 return {}
             job = json.loads(row[0])
-            check(job["spec"]["target"] == self.target, "Queue target changed. Cancel the old job.", 409)
+            check(job["spec"]["printer"] == self.printer and job["spec"]["target"] == self.target, "Queue target changed. Cancel the old job.", 409)
             job.update(lease=secrets.token_hex(32), until=now + LEASE)
             record(job, "claimed", now)
             self._save(db, job)
@@ -175,7 +179,8 @@ class Queue:
             check(review.get("mode") != "direct" or review.get("firmware"), "Unverified firmware")
             check(isinstance(review.get("package_sha256"), str) and re.fullmatch("[0-9a-f]{64}", review["package_sha256"]))
             check(isinstance(review.get("preview"), str) and review["preview"].startswith("iVBORw0KGgo"))
-            check(review.get("mode") == "manual" or review.get("model_id") == "O1D")
+            model = MODEL_IDS[job["spec"]["printer"]]
+            check(review.get("model_id") == model or (review["mode"] == "manual" and not review.get("model_id")))
             job.update(review=review, deadline=now + REVIEW,
                        binding=fingerprint([job["id"], job["lease"], job["spec"], review]))
             record(job, "awaiting_approval", now)

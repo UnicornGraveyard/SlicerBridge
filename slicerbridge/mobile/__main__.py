@@ -8,6 +8,7 @@ import time
 
 from .client import Client, mobile_mcp
 from .queue import Queue, Rejected
+from .slice import MODEL_IDS
 
 
 def main():
@@ -16,10 +17,11 @@ def main():
     server = commands.add_parser("serve")
     server.add_argument("--database", type=Path, required=True)
     server.add_argument("--port", type=int, default=8815)
-    server.add_argument("--target", default="bench-h2d")
     worker = commands.add_parser("worker")
     worker.add_argument("--output", type=Path, required=True)
-    worker.add_argument("--target", required=True, help="Local H2D alias, e.g. bench-h2d")
+    for command in (server, worker):
+        command.add_argument("--printer", choices=MODEL_IDS, default="h2d")
+        command.add_argument("--target", help="Local printer alias, defaults to bench-<printer>")
     worker.add_argument("--connect", action="store_true", help="Offer interactive Bambu Connect import when compatible")
     worker.add_argument("--once", action="store_true")
     commands.add_parser("mcp")
@@ -30,7 +32,7 @@ def main():
         import uvicorn
         from .api import app
 
-        service = app(Queue(args.database, target=args.target), os.environ["SB_REVIEW_TOKEN"], os.environ["SB_WORKER_TOKEN"],
+        service = app(Queue(args.database, target=args.target, printer=args.printer), os.environ["SB_REVIEW_TOKEN"], os.environ["SB_WORKER_TOKEN"],
                       os.getenv("SB_AGENT_TOKEN"))
         uvicorn.run(service, host="127.0.0.1", port=args.port, access_log=False, proxy_headers=False)
         return
@@ -46,7 +48,8 @@ def main():
         os.environ.pop(secret, None)
     while True:
         try:
-            worked = cycle(client, args.output, args.target, connect=args.connect)
+            worked = cycle(client, args.output, args.target or "bench-" + args.printer,
+                           connect=args.connect, key=args.printer)
         except (OSError, http.client.HTTPException, Rejected, ValueError) as error:
             print(f"Worker interrupted ({type(error).__name__}). Check pairing and queue status.", file=sys.stderr)
             if args.once:

@@ -7,7 +7,7 @@ const describe = p => p === "fit"
 const settings = () => el("settings").textContent = describe(el("profile").value);
 el("profile").onchange = settings;
 settings();
-let token, current, key, timer, generation = 0;
+let machine, token, current, key, timer, generation = 0;
 const notice = message => el("notice").textContent = message;
 async function api(path, body, extra = {}) {
   const response = await fetch(path, {method: body ? "POST" : "GET", body, cache:"no-store",
@@ -20,6 +20,8 @@ const run = async fn => { notice(""); try { await fn(); } catch (e) { notice(e.m
 async function list() {
   ++generation;
   clearTimeout(timer);
+  machine = (await api("/target")).printer;
+  el("machine").textContent = machine.toUpperCase();
   const jobs = await api("/jobs");
   show("upload");
   current = null;
@@ -43,7 +45,7 @@ el("submit").onclick = () => run(async () => {
     throw Error("Choose an STL or 3MF up to 12 MiB.");
   key ||= crypto.randomUUID();
   const params = new URLSearchParams({format:file.name.split(".").pop().toLowerCase(),
-    profile:el("profile").value, printer:"h2d", material:"PLA"});
+    profile:el("profile").value, printer:machine, material:"PLA"});
   el("submit").disabled = true;
   try {
     const job = await api("/jobs?" + params, file, {"Idempotency-Key":key});
@@ -64,14 +66,14 @@ function render(j) {
   const fresh = current?.binding !== j.binding || current?.id !== j.id;
   current = j;
   el("state").textContent = s.replaceAll("_"," ");
-  el("title").textContent = "H2D · Generic PLA / " + j.spec.target;
+  el("title").textContent = j.spec.printer.toUpperCase() + " · Generic PLA / " + j.spec.target;
   el("identity").textContent = j.id.slice(0,8) + " · " + j.spec.kind.toUpperCase() + " · " + j.spec.source_sha256.slice(0,12);
   el("note").textContent = ({
     queued:"Waiting for the paired worker.", claimed:"Worker connected.", validating:"Checking model geometry.",
     slicing:"Slicing locally in Bambu Studio.", approved:"Waiting for the worker to collect your approval.",
     submitting:"Waiting for the worker. Do not submit again.",
     handoff:(j.events.at(-1).reason === "connect_unavailable" ? "Connect launch unconfirmed. Check the app first. " : "") +
-      "No print started by SlicerBridge. Open " + j.id + ".gcode.3mf on the worker. Verify the H2D, nozzle, PLA and clear bed in Bambu Studio or Connect before printing.",
+      "No print started by SlicerBridge. Open " + j.id + ".gcode.3mf on the worker. Verify the " + j.spec.printer.toUpperCase() + ", nozzle, PLA and clear bed in Bambu Studio or Connect before printing.",
     unknown:"Submission status is unknown. Check the printer and job history before releasing the queue. Do not retry.",
     failed:"Job stopped. " + (j.events.at(-1).reason || "").replaceAll("_"," "),
     reconciled:"Operator checked the printer. Print outcome unverified. Queue released.",
