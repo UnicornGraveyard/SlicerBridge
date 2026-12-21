@@ -29,6 +29,7 @@ from pathlib import Path
 
 from . import __version__
 from .errors import Refusal
+from .output import preflight
 from .printers import (BRAND_SLICERS, PRINTERS, PRUSA_PRINTERS, SETS, SLICERS, cache_dir, not_found, engine_of, file_safe,
                        info, label_of, name_suffix, printer_of, select, split_name, tools_of, vendor_of)
 
@@ -128,6 +129,7 @@ def cmd_convert(a: argparse.Namespace) -> int:
     explicit = _parse_map(a.map)
     if explicit and set(_by_engine(keys)) != {"prusa"}:
         raise SystemExit("!! --map is for Prusa printers only: pick them with --printers prusa (or keys)")
+    preflight(src, _abs(a.out), name, keys, prefix, suffix)
     made = failed = 0
     for engine, ks in _by_engine(keys).items():
         mod = _engine(engine)

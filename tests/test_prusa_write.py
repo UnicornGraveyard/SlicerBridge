@@ -566,3 +566,40 @@ def test_a_painted_models_tools_take_their_slots_types(tmp_path, profiles):
     presets = [prusa.tool_entry(values, "filament_settings_id", t, 5) for t in range(1, 6)]
     assert presets == ["Prusament PLA @COREONE", "Prusament PETG @COREONE", "Prusament ASA @COREONE",
                        "Prusament PLA @COREONE", "Prusament PLA @COREONE"]
+
+
+@pytest.mark.parametrize("old,new", [(2, 1), (1, 2), (3, 2)])
+def test_rebuild_reconciles_only_our_previous_plate_set(tmp_path, profiles, old, new):
+    src, out = tmp_path / "source.3mf", tmp_path / "out"
+    folder = out / "Cube"
+    assert prusa.convert(bambu_project(src, plates=old), "Cube", ["xl"], out) == (old, 0)
+    extra = [folder / n for n in ("Cube - Prusa XL - Plate 9.3mf", "Cube - Prusa XL - UG.3mf",
+                                  "UG - Cube - Prusa XL.3mf", "Cube - Prusa MMU3.3mf")]
+    for i, p in enumerate(extra):
+        with zipfile.ZipFile(p, "w") as z:
+            z.comment = printers.STAMP if i else b"someone else's"
+    foreign = folder / "partial - Cube - Prusa XL - Plate 9.3mf"
+    foreign.write_bytes(b"keep")
+    extra.append(foreign)
+    assert prusa.convert(bambu_project(src, plates=new), "Cube", ["xl"], out) == (new, 0)
+    expected = {folder / printers.out_name("Cube", "xl", plate=f" - Plate {n}" if new > 1 else "")
+                for n in range(1, new + 1)}
+    assert set(folder.glob("*.3mf")) == expected.union(extra)
+    assert main(["verify", *map(str, expected), "--source", str(src)]) == 0
+
+
+def test_changed_plate_set_with_one_failed_plate_keeps_only_the_current_pass(tmp_path, profiles, monkeypatch):
+    out = tmp_path / "out"
+    src = bambu_project(tmp_path / "source.3mf", plates=3)
+    assert prusa.convert(src, "Cube", ["xl"], out) == (3, 0)
+    original = prusa.verify
+
+    def fail_second(path, *args, **kwargs):
+        checks = original(path, *args, **kwargs)
+        if "Plate 2" in path.name:
+            checks.append(prusa.Check("99", "simulated failure", False, "rejected"))
+        return checks
+
+    monkeypatch.setattr(prusa, "verify", fail_second)
+    assert prusa.convert(bambu_project(src, plates=2), "Cube", ["xl"], out) == (1, 1)
+    assert [p.name for p in (out / "Cube").glob("*.3mf")] == ["Cube - Prusa XL - Plate 1.3mf"]

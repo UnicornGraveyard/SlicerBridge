@@ -12,12 +12,14 @@ Standard library only.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import zipfile
 from pathlib import Path
 
-from .printers import LEGACY_STAMPS, STAMP
+from .errors import Refusal
+from .printers import LEGACY_STAMPS, PRUSA_PRINTERS, STAMP, label_of, name_suffix, out_path
 
 
 def partial(final: Path) -> Path:
@@ -26,10 +28,44 @@ def partial(final: Path) -> Path:
     return final.with_name(f"partial - {final.name}")
 
 
+def printer_files(folder: Path, name: str, key: str, prefix: str = "", suffix: str = "") -> list[Path]:
+    """The files out_name() names for `name` on printer `key` in `folder`, one per plate or one for
+    a single plate, finished or partial: what a refusal takes back, whatever the plates were."""
+    own = re.compile(re.escape(f"{prefix}{name} - {label_of(key)}") + r"( - Plate \d+)?"
+                     + re.escape(f"{name_suffix(suffix)}.3mf"))
+    names = {f.name.removeprefix("partial - ") for f in folder.glob("*.3mf")} if folder.is_dir() else set()
+    return [folder / n for n in sorted(names) if own.fullmatch(n)]
+
+
+def protect_source(src: Path, final: Path) -> None:
+    """Refuse before opening a partial for writing or deleting a previous output on failure."""
+    for candidate in (final, partial(final)):
+        try:
+            if src.samefile(candidate):  # also hard links and paths through symlinks
+                raise Refusal(f"{src.name} would be written over: choose a different output folder or name")
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise Refusal(f"cannot check whether {candidate} would overwrite the input: {exc}") from exc
+
+
+def preflight(src: Path, out: Path, name: str, keys: list[str], prefix: str, suffix: str) -> None:
+    """Check the whole selection before dispatch, and direct calls to an individual engine."""
+    for key in keys:
+        protect_source(src, out_path(out, name, key, prefix, suffix))
+        if key in PRUSA_PRINTERS:
+            # Even a failed conversion can withdraw numbered plates from an earlier run.
+            for final in printer_files(out / name, name, key, prefix, suffix):
+                protect_source(src, final)
+
+
 def ours(path: Path) -> bool:
     """Whether SlicerBridge wrote this file (its zip comment), so it may be replaced."""
-    with zipfile.ZipFile(path) as z:
-        return z.comment.startswith((STAMP, *LEGACY_STAMPS))
+    try:
+        with zipfile.ZipFile(path) as z:
+            return z.comment.startswith((STAMP, *LEGACY_STAMPS))
+    except zipfile.BadZipFile:
+        return False
 
 
 def unhide(path: Path) -> None:
@@ -60,9 +96,12 @@ def land(tmp: Path, final: Path) -> None:
     unhide(final)
 
 
-def withdraw(final: Path, why: str) -> None:
+def withdraw(final: Path, why: str, *, stale: bool = False) -> None:
     """After a refusal or failure: no partial file left behind, and no earlier file of ours standing in."""
-    partial(final).unlink(missing_ok=True)
+    tmp = partial(final)
+    # A previous plate set can have a similarly named file we didn't stage.
+    if not stale or (tmp.is_file() and ours(tmp)):
+        tmp.unlink(missing_ok=True)
     if final.exists() and ours(final):
         final.unlink()
         print(f"       removed the earlier {final.name}: {why}")
