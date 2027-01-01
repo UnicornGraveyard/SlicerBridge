@@ -124,3 +124,10 @@ The engines are plain Python and the U1 engine works anywhere. The rest needs a 
 profiles folder: point the environment variables above at the slicer's executable. For an extracted AppImage,
 that's the binary inside it, with `resources/profiles` beside or above it. This isn't tested yet. If you try it,
 please [open an issue](https://github.com/UnicornGraveyard/SlicerBridge/issues) with what happened.
+
+### Bambu Studio template timeouts on macOS
+
+When exporting a template times out twice, check whether Bambu Studio is asking about restoring
+windows from a previous session. Resolve any prompt in the app before trying the export again.
+A timeout alone cannot identify the cause. SlicerBridge leaves restoration choices to you.
+A failed attempt's template cannot satisfy the retry, and an interrupted build keeps the previous cache.
