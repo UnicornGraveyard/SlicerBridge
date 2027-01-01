@@ -78,3 +78,48 @@ def test_a_sliced_sources_stale_slice_info_doesnt_set_the_palette(tmp_path):
     want = json.loads(zipfile.ZipFile(src).read("Metadata/project_settings.config"))["filament_colour"]
     assert [f["color"] for f in source.palette(stale)] == want
     assert u1.convert(stale, "Cube", ["u1"], tmp_path / "out") == (1, 0)
+
+
+def test_reconversion_protects_input_before_any_engine_runs(project, tmp_path, monkeypatch, capsys):
+    from slicerbridge import cli
+    from slicerbridge.engines import orca
+    out = tmp_path / "out"
+    assert u1.convert(project, "Cube", ["u1"], out) == (1, 0)
+    src = printers.out_path(out, "Cube", "u1")
+    before = src.read_bytes()
+    called = []
+    monkeypatch.setattr(orca, "convert", lambda *a, **kw: (called.append(True) or 0, 1))
+    assert cli.main(["convert", str(src), "-p", "a1,u1", "-o", str(out)]) == 1
+    assert not called and src.read_bytes() == before
+    assert "different" in capsys.readouterr().err
+
+
+def test_reconversion_protects_hardlinks_and_partial_paths(project, tmp_path, monkeypatch):
+    from slicerbridge import cli
+    out = tmp_path / "out"
+    final = printers.out_path(out, "Cube", "u1")
+    final.parent.mkdir(parents=True)
+    before = project.read_bytes()
+    for alias in (final, output.partial(final)):
+        alias.hardlink_to(project)
+        assert cli.main(["convert", str(project), "-p", "u1", "--name", "Cube", "-o", str(out)]) == 1
+        assert project.read_bytes() == before and alias.samefile(project)
+        alias.unlink()
+
+
+def test_direct_engine_cannot_withdraw_its_input(project, tmp_path, monkeypatch):
+    from slicerbridge.engines import orca
+    from slicerbridge.errors import Refusal
+    import pytest
+    out = tmp_path / "out"
+    for key, engine, target, failure in (("a1", orca, "load_model", Refusal("unavailable")),
+                                         ("u1", u1, "write", RuntimeError("failure"))):
+        src = printers.out_path(out, "Cube", key)
+        bambu_project(src)
+        with zipfile.ZipFile(src, "a") as z:
+            z.comment = printers.STAMP
+        before = src.read_bytes()
+        monkeypatch.setattr(engine, target, lambda *a, **kw: (_ for _ in ()).throw(failure))
+        with pytest.raises(Refusal, match="different"):
+            engine.convert(src, "Cube", [key], out)
+        assert src.read_bytes() == before

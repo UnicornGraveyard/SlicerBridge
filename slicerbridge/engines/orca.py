@@ -54,7 +54,7 @@ from .. import templates as templates_build
 from ..carry import carry_print_settings, marked_changed, skipped_note
 from ..checks import orca as verify
 from ..errors import Refusal
-from ..output import land, partial, withdraw
+from ..output import land, partial, preflight, withdraw
 from ..printers import (BAMBU_TYPES, PRINTERS, SLICERS, STAMP, TEMPLATES, feeder_of, out_path, refused_settings,
                         run_slicer)
 from ..source import palette
@@ -1223,6 +1223,7 @@ def inspect(src: Path, keys: list[str]) -> list[str]:
 def convert(src: Path, name: str, keys: list[str], out: Path, prefix: str = "", slice_it: bool = False,
             suffix: str = "") -> tuple[int, int]:
     """Write `name`'s file for each printer key into out/<name>/; returns (written, refused or failed)."""
+    preflight(src, out, name, keys, prefix, suffix)
     try:
         m = load_model(src, name)
     except Refusal as e:  # a refused model writes nothing, and takes back what it wrote before
