@@ -136,3 +136,19 @@ with too, against the model's bounding box from their own reading of the plates.
 Orca. The prusa engine's
 checks live in the engine itself, and `verify` runs them on a written file through the engine's `audit()`;
 PrusaSlicer loading the file (9) and slicing it (10) are the independent ones.
+
+### Source correspondence and purge data
+
+For Bambu-format targets the two writers discard old plate G-code, checksums, slice JSON and links
+to those files. Verification flags a stale entry or link. With `--source`, the paint check compares each
+mesh path, object, triangle index, vertex references and ordered subdivision tree after slot mapping.
+A different mesh layout prevents this comparison and fails the check. This test assumes the same mesh
+ordering. It does not establish geometric equivalence after arbitrary remeshing.
+
+Bambu Studio output needs a finite, nonnegative K × K purge matrix per block. A shared nozzle needs
+a nonzero directional transition for its assigned filaments. Dedicated nozzles may have zero transitions.
+Bambu Studio 02.09.02.65 accepts one common block and also accepts two H2C blocks with two multipliers.
+Loading alone missed an invalid block count in the synthetic test, so the installed test slices it too.
+Matching printer preset, nozzle diameters and volume types preserve each source block during slot compaction.
+For different layouts the converter uses the larger source value in each direction or the template default
+when the source lacks a matrix. These checks cannot determine physical hotend assignments or AMS state.
